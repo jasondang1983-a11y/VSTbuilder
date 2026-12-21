@@ -1,0 +1,69 @@
+name: Build Windows VST3
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Visual Studio 2022 x64)
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3 and Standalone targets (Release)
+        run: >
+          cmake --build build --config Release --parallel
+          --target AetherChord_VST3 AetherChord_Standalone
+          SunoStemPolish_VST3 SunoStemPolish_Standalone
+
+      - name: Stage release artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/VST3, dist/Standalone | Out-Null
+
+          $vst3Paths = @(
+            "build/plugins/AetherChord/AetherChord_artefacts/Release/VST3/AetherChord.vst3",
+            "build/plugins/SunoStemPolish/SunoStemPolish_artefacts/Release/VST3/SunoStemPolish.vst3"
+          )
+          foreach ($p in $vst3Paths) {
+            if (-not (Test-Path $p)) { throw "Missing VST3 artefact: $p" }
+            Copy-Item -Recurse -Force $p dist/VST3/
+          }
+
+          $exePaths = @(
+            "build/plugins/AetherChord/AetherChord_artefacts/Release/Standalone/AetherChord.exe",
+            "build/plugins/SunoStemPolish/SunoStemPolish_artefacts/Release/Standalone/SunoStemPolish.exe"
+          )
+          foreach ($p in $exePaths) {
+            if (Test-Path $p) {
+              Copy-Item -Force $p dist/Standalone/
+            }
+          }
+
+          @"
+          AetherAudioSuite - Windows x64 VST3 Install Instructions
+          ========================================================
+          1. Close FL Studio / Studio One / your DAW.
+          2. Copy both folders inside dist\VST3\ into:
+               C:\Program Files\Common Files\VST3\
+             (AetherChord.vst3 and SunoStemPolish.vst3)
+          3. Re-open your DAW and run a plugin rescan.
+          4. Optional: Standalone EXEs in dist\Standalone\ can run without a DAW.
+
+          Plugins included:
+          - AetherChord.vst3    (Instrument / Synth: Keys + Pad + Halo Strings Hybrid)
+          - SunoStemPolish.vst3 (Audio FX: Null-Test Stem Restoration & Vocal Pocket)
+          "@ | Set-Content -Path dist/INSTALL.txt -Encoding UTF8
+
+      - name: Upload Windows VST3 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherAudioSuite-Windows-VST3
+          path: dist/
+          if-no-files-found: error

@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AetherChord — Interactive Web Prototype</title>
+<style>
+  :root {
+    --bg0: #09101d; --bg1: #0f1a2e; --card: #142138; --border: #253856;
+    --accent: #67b7f7; --glow: #9d8cff; --teal: #3fd4b8;
+    --text: #edf4ff; --muted: #8da3c2;
+  }
+  * { box-sizing: border-box; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text);
+    background: linear-gradient(160deg, var(--bg0), var(--bg1));
+    display: flex; justify-content: center; padding: 20px;
+  }
+  .shell {
+    width: 100%; max-width: 960px; background: rgba(16, 26, 46, 0.88);
+    border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    padding: 14px 20px; background: #0c1424; border-bottom: 1px solid var(--border);
+  }
+  .brand h1 { margin: 0; font-size: 19px; letter-spacing: 1.5px; }
+  .brand small { color: var(--muted); font-size: 11px; }
+  .spacer { flex: 1; }
+  select, button {
+    background: #172742; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 12px; font-size: 12.5px; cursor: pointer;
+  }
+  button:hover, select:hover { border-color: var(--accent); }
+  button.primary { background: linear-gradient(135deg, #3c7be0, #7c67f0); border: none; font-weight: 600; }
+  button.active { background: #1e3b63; border-color: var(--accent); color: #fff; }
+  button.rec { background: #3b1c22; border-color: #d65b6a; color: #ffbfc6; }
+  button.rec.on { background: #c93b4b; color: #fff; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: 0.7; } }
+
+  .main { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 14px; padding: 16px 20px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .card h3 { margin: 0; font-size: 12.5px; letter-spacing: 1px; color: var(--accent); display: flex; justify-content: space-between; }
+  .swell-card {
+    align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 35%, rgba(157,140,255,0.18), var(--card) 72%);
+  }
+  .swell-val { font-size: 30px; font-weight: 700; color: #fff; }
+  .slider-row { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); }
+  .slider-row label { display: flex; justify-content: space-between; }
+  input[type=range] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  #swellRange { accent-color: var(--glow); height: 8px; }
+
+  .fx-grid {
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px;
+    margin: 0 20px 14px; padding: 14px; background: var(--card);
+    border: 1px solid var(--border); border-radius: 12px;
+  }
+  .prog-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin: 0 20px 14px; padding: 12px 14px; background: #101b30;
+    border: 1px solid var(--border); border-radius: 12px;
+  }
+  .chord-btn { min-width: 78px; font-weight: 600; }
+  .keys-wrap {
+    margin: 0 20px 18px; position: relative; height: 112px; user-select: none;
+    display: flex; border-radius: 8px; overflow: hidden; border: 1px solid var(--border);
+  }
+  .wkey {
+    flex: 1; background: #dce6f5; border-right: 1px solid #96a6bf; color: #1b2a44;
+    display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+    font-size: 10px; font-weight: 600; cursor: pointer;
+  }
+  .wkey.down { background: #8ac6ff; }
+  .bkey {
+    position: absolute; top: 0; height: 64px; width: 4.5%; background: #0c1422;
+    border: 1px solid #2b3f60; border-radius: 0 0 5px 5px; z-index: 2; cursor: pointer;
+  }
+  .bkey.down { background: #5a4fcf; }
+  .status { font-size: 11px; color: var(--muted); margin: 0 20px 14px; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="brand">
+      <h1>AETHER CHORD</h1>
+      <small>Web Audio Prototype &bull; Coldplay / The Script DNA</small>
+    </div>
+    <div class="spacer"></div>
+    <select id="presetSel" title="Factory Preset"></select>
+    <select id="pocketSel" title="Vocal Pocket M/S">
+      <option value="0">Pocket: Off</option>
+      <option value="1">Pocket: Ballad</option>
+      <option value="2" selected>Pocket: Pop-Rock</option>
+    </select>
+    <button id="demoBtn" class="primary">&#9654; Auto Swell Demo</button>
+    <button id="recBtn" class="rec">&#9679; Rec WAV</button>
+  </header>
+
+  <div class="main">
+    <div class="card">
+      <h3><span>KEYS</span><span id="keysModeTag">Felt</span></h3>
+      <select id="keysMode">
+        <option value="0">Dark Felt Piano</option>
+        <option value="1">Warm Upright</option>
+        <option value="2">Soft Rhodes</option>
+        <option value="3">Atm Organ</option>
+      </select>
+      <div class="slider-row">
+        <label><span>Level</span><span id="keysLvlV">80%</span></label>
+        <input id="keysLvl" type="range" min="0" max="1" step="0.01" value="0.80" />
+      </div>
+      <div class="slider-row">
+        <label><span>Keys Release</span><span id="keysRelV">680 ms</span></label>
+        <input id="keysRel" type="range" min="150" max="2200" step="10" value="680" />
+      </div>
+    </div>
+
+    <div class="card swell-card">
+      <h3 style="color:var(--glow); width:100%; justify-content:center;">SWELL (CC1 / &uarr;&darr;)</h3>
+      <div class="swell-val" id="swellV">48%</div>
+      <input id="swellRange" type="range" min="0" max="1" step="0.01" value="0.48" />
+      <div style="font-size:11px; color:var(--muted); text-align:center;">
+        LPF: <span id="lpfRead">1470 Hz</span> &bull; Width: <span id="widthRead">Wide</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3><span>PAD &amp; HALO STRINGS</span></h3>
+      <div style="display:flex; gap:6px;">
+        <select id="padMode" style="flex:1;">
+          <option value="0">Velvet Pad</option>
+          <option value="1">Airy Shimmer Pad</option>
+        </select>
+        <button id="octHaloBtn" class="active">+1 Oct Halo</button>
+      </div>
+      <div class="slider-row">
+        <label><span>Pad Level</span><span id="padLvlV">58%</span></label>
+        <input id="padLvl" type="range" min="0" max="1" step="0.01" value="0.58" />
+      </div>
+      <div class="slider-row">
+        <label><span>Strings Level</span><span id="strLvlV">62%</span></label>
+        <input id="strLvl" type="range" min="0" max="1" step="0.01" value="0.62" />
+      </div>
+    </div>
+  </div>
+
+  <div class="fx-grid">
+    <div class="slider-row"><label><span>Warmth</span><span id="warmV">38%</span></label><input id="warmth" type="range" min="0" max="1" step="0.01" value="0.38"></div>
+    <div class="slider-row"><label><span>Width</span><span id="widV">72%</span></label><input id="width" type="range" min="0" max="1" step="0.01" value="0.72"></div>
+    <div class="slider-row"><label><span>Delay Mix</span><span id="dlyV">16%</span></label><input id="delayMix" type="range" min="0" max="1" step="0.01" value="0.16"></div>
+    <div class="slider-row"><label><span>Sync @73BPM</span></label>
+      <select id="delaySync">
+        <option value="0.25">1/16 (205ms)</option>
+        <option value="0.5">1/8 (411ms)</option>
+        <option value="0.75">Dot 1/8</option>
+        <option value="1.0">1/4</option>
+      </select>
+    </div>
+    <div class="slider-row"><label><span>Space</span><span id="revV">40%</span></label><input id="reverbMix" type="range" min="0" max="1" step="0.01" value="0.40"></div>
+    <div class="slider-row"><label><span>Shimmer</span><span id="shimV">34%</span></label><input id="shimmer" type="range" min="0" max="1" step="0.01" value="0.34"></div>
+  </div>
+
+  <div class="prog-bar">
+    <span style="font-size:11.5px; color:var(--muted); font-weight:600;">CHORD PADS:</span>
+    <select id="keySel">
+      <option value="Eb">Key: Eb Major (Fix You)</option>
+      <option value="C" selected>Key: C Major (Pop-Rock)</option>
+      <option value="G">Key: G Major (Acoustic)</option>
+    </select>
+    <div id="chordBtns" style="display:flex; gap:6px;"></div>
+    <div class="spacer"></div>
+    <button id="stopBtn">All Notes Off</button>
+  </div>
+
+  <div class="keys-wrap" id="keyboard"></div>
+  <div class="status">
+    <span id="midiStatus">MIDI: checking Web MIDI...</span>
+    <span>Click chords or keys &bull; Computer keys: A W S E D F T G Y H U J K</span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const PRESETS = [
+    { name: "01. Other Side Felt",       swell: 0.22, keysLvl: 0.92, padLvl: 0.25, strLvl: 0.35, keysMode: 0, padMode: 0, octHalo: false, pocket: 1, warmth: 0.32, width: 0.48, delayMix: 0.08, delaySync: "0.5",  reverbMix: 0.32, shimmer: 0.14, keysRel: 750 },
+    { name: "02. 10 Years Horizon",      swell: 0.48, keysLvl: 0.80, padLvl: 0.58, strLvl: 0.62, keysMode: 0, padMode: 0, octHalo: true,  pocket: 2, warmth: 0.38, width: 0.72, delayMix: 0.16, delaySync: "0.25", reverbMix: 0.40, shimmer: 0.34, keysRel: 680 },
+    { name: "03. Same Moon Swell",       swell: 0.72, keysLvl: 0.72, padLvl: 0.76, strLvl: 0.78, keysMode: 1, padMode: 1, octHalo: true,  pocket: 2, warmth: 0.44, width: 0.84, delayMix: 0.22, delaySync: "0.5",  reverbMix: 0.50, shimmer: 0.54, keysRel: 820 },
+    { name: "04. Midnight Organ & Halo", swell: 0.55, keysLvl: 0.78, padLvl: 0.52, strLvl: 0.68, keysMode: 3, padMode: 1, octHalo: true,  pocket: 1, warmth: 0.46, width: 0.76, delayMix: 0.12, delaySync: "0.75", reverbMix: 0.46, shimmer: 0.42, keysRel: 920 },
+    { name: "05. Delayed Keys Pulse",    swell: 0.42, keysLvl: 0.88, padLvl: 0.44, strLvl: 0.32, keysMode: 2, padMode: 0, octHalo: true,  pocket: 2, warmth: 0.30, width: 0.68, delayMix: 0.36, delaySync: "0.25", reverbMix: 0.34, shimmer: 0.24, keysRel: 520 },
+    { name: "06. Pure Hybrid Feel",      swell: 0.35, keysLvl: 0.90, padLvl: 0.30, strLvl: 0.55, keysMode: 0, padMode: 0, octHalo: false, pocket: 1, warmth: 0.22, width: 0.58, delayMix: 0.10, delaySync: "0.5",  reverbMix: 0.30, shimmer: 0.22, keysRel: 720 },
+  ];
+
+  const CHORDS = {
+    Eb: [ { lbl: "Eb", notes: [51,55,58,63] }, { lbl: "Bb", notes: [46,53,58,62] }, { lbl: "Cm7", notes: [48,55,58,63] }, { lbl: "Ab", notes: [44,51,56,60] } ],
+    C:  [ { lbl: "C",  notes: [48,55,60,64] }, { lbl: "G",  notes: [43,55,59,62] }, { lbl: "Am7", notes: [45,52,55,60] }, { lbl: "Fmaj7", notes: [41,53,57,60,64] } ],
+    G:  [ { lbl: "G",  notes: [43,50,55,59] }, { lbl: "D/F#", notes: [42,50,54,57] }, { lbl: "Em7", notes: [40,50,55,59] }, { lbl: "Cadd9", notes: [48,50,55,60] } ]
+  };
+
+  let ctx = null, masterIn, pocketMid, pocketGtr, airShelf, shaper, dlyL, dlyR, dlyWet, revConv, revWet, shimSend, shimWet, masterOut, recNode;
+  let octHalo = true;
+  let activeVoices = new Map();
+  let demoTimer = null;
+  let recBuffersL = [], recBuffersR = [], isRec = false;
+
+  const $ = id => document.getElementById(id);
+  const midiToHz = m => 440 * Math.pow(2, (m - 69) / 12);
+
+  function ensureAudio() {
+    if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+    masterIn = ctx.createGain();
+    masterIn.gain.value = 0.7;
+
+    pocketMid = ctx.createBiquadFilter();
+    pocketMid.type = "peaking"; pocketMid.frequency.value = 850; pocketMid.Q.value = 0.9;
+
+    pocketGtr = ctx.createBiquadFilter();
+    pocketGtr.type = "peaking"; pocketGtr.frequency.value = 1800; pocketGtr.Q.value = 1.0;
+
+    airShelf = ctx.createBiquadFilter();
+    airShelf.type = "highshelf"; airShelf.frequency.value = 5200; airShelf.gain.value = -2.2;
+
+    shaper = ctx.createWaveShaper();
+    shaper.oversample = "2x";
+
+    // Ping-Pong Delay synced to 73 BPM
+    dlyL = ctx.createDelay(2.0); dlyR = ctx.createDelay(2.0);
+    const fbL = ctx.createGain(), fbR = ctx.createGain();
+    fbL.gain.value = 0.38; fbR.gain.value = 0.38;
+    const dlyLpf = ctx.createBiquadFilter(); dlyLpf.type = "lowpass"; dlyLpf.frequency.value = 2300;
+    const panL = ctx.createStereoPanner(); panL.pan.value = -0.8;
+    const panR = ctx.createStereoPanner(); panR.pan.value = 0.8;
+    dlyWet = ctx.createGain();
+
+    // Lush FDN-like convolution impulse
+    revConv = ctx.createConvolver();
+    revConv.buffer = makeReverbImpulse(ctx, 4.2, 2.8);
+    revWet = ctx.createGain();
+
+    // Shimmer octave feel (warm resonant high-passed delay-rev send)
+    shimSend = ctx.createBiquadFilter(); shimSend.type = "highpass"; shimSend.frequency.value = 600;
+    shimWet = ctx.createGain();
+    const shimConv = ctx.createConvolver();
+    shimConv.buffer = makeReverbImpulse(ctx, 5.2, 2.0, true);
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -3; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.12;
+
+    masterOut = ctx.createGain();
+    masterOut.gain.value = 0.85;
+
+    masterIn.connect(pocketMid);
+    pocketMid.connect(pocketGtr);
+    pocketGtr.connect(airShelf);
+    airShelf.connect(shaper);
+    shaper.connect(comp);
+
+    // Delay graph
+    shaper.connect(dlyL);
+    dlyL.connect(dlyLpf); dlyLpf.connect(fbL); fbL.connect(dlyR);
+    dlyR.connect(fbR); fbR.connect(dlyL);
+    dlyL.connect(panL); dlyR.connect(panR);
+    panL.connect(dlyWet); panR.connect(dlyWet);
+    dlyWet.connect(comp);
+
+    // Reverb + Shimmer
+    shaper.connect(revConv); revConv.connect(revWet); revWet.connect(comp);
+    shaper.connect(shimSend); shimSend.connect(shimConv); shimConv.connect(shimWet); shimWet.connect(comp);
+
+    comp.connect(masterOut);
+    masterOut.connect(ctx.destination);
+
+    // Recorder tap
+    recNode = ctx.createScriptProcessor(4096, 2, 2);
+    recNode.onaudioprocess = e => {
+      if (!isRec) return;
+      recBuffersL.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      recBuffersR.push(new Float32Array(e.inputBuffer.getChannelData(1)));
+    };
+    masterOut.connect(recNode);
+    recNode.connect(ctx.destination);
+
+    updateGlobals();
+  }
+
+  function makeReverbImpulse(ac, dur, decay, brighten = false) {
+    const len = Math.floor(ac.sampleRate * dur);
+    const buf = ac.createBuffer(2, len, ac.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buf.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        const env = Math.pow(1 - t, decay) * Math.min(1, i / (ac.sampleRate * 0.04));
+        const n = (Math.random() * 2 - 1);
+        const a = brighten ? 0.52 : 0.25;
+        lp = lp + a * (n - lp);
+        data[i] = lp * env * 0.55;
+      }
+    }
+    return buf;
+  }
+
+  function makeWarmCurve(amt) {
+    const n = 512, curve = new Float32Array(n);
+    const drive = 1 + amt * 2.2;
+    const norm = Math.tanh(drive);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = Math.tanh(drive * (x + amt * 0.03)) / norm;
+    }
+    return curve;
+  }
+
+  function updateGlobals() {
+    const sw = parseFloat($("swellRange").value);
+    const kLvl = parseFloat($("keysLvl").value);
+    const pLvl = parseFloat($("padLvl").value);
+    const sLvl = parseFloat($("strLvl").value);
+    const warm = parseFloat($("warmth").value);
+    const wid  = parseFloat($("width").value);
+    const dMix = parseFloat($("delayMix").value);
+    const rMix = parseFloat($("reverbMix").value);
+    const shim = parseFloat($("shimmer").value);
+    const pocket = parseInt($("pocketSel").value, 10);
+    const syncMult = parseFloat($("delaySync").value);
+    const kRel = parseInt($("keysRel").value, 10);
+
+    $("swellV").textContent = Math.round(sw * 100) + "%";
+    $("keysLvlV").textContent = Math.round(kLvl * 100) + "%";
+    $("padLvlV").textContent = Math.round(pLvl * 100) + "%";
+    $("strLvlV").textContent = Math.round(sLvl * 100) + "%";
+    $("keysRelV").textContent = kRel + " ms";
+    $("warmV").textContent = Math.round(warm * 100) + "%";
+    $("widV").textContent = Math.round(wid * 100) + "%";
+    $("dlyV").textContent = Math.round(dMix * 100) + "%";
+    $("revV").textContent = Math.round(rMix * 100) + "%";
+    $("shimV").textContent = Math.round(shim * 100) + "%";
+    const cutHz = Math.round(680 + sw * 1680);
+    $("lpfRead").textContent = cutHz + " Hz";
+    $("widthRead").textContent = wid > 0.65 ? "Wide Halo" : (wid > 0.4 ? "Balanced" : "Intimate");
+    $("keysModeTag").textContent = ["Felt","Upright","Rhodes","Organ"][parseInt($("keysMode").value,10)];
+
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    pocketMid.gain.setTargetAtTime(pocket === 2 ? -2.6 : (pocket === 1 ? -1.8 : 0), now, 0.05);
+    pocketGtr.gain.setTargetAtTime(pocket === 2 ? -2.2 : 0, now, 0.05);
+    shaper.curve = makeWarmCurve(warm);
+
+    const beatSec = 60 / 73;
+    const dt = beatSec * syncMult;
+    dlyL.delayTime.setTargetAtTime(dt, now, 0.04);
+    dlyR.delayTime.setTargetAtTime(dt, now, 0.04);
+    dlyWet.gain.setTargetAtTime(dMix * 0.6, now, 0.04);
+    revWet.gain.setTargetAtTime(rMix * (0.45 + 0.55 * sw) * 0.85, now, 0.05);
+    shimWet.gain.setTargetAtTime(shim * (0.35 + 0.85 * sw) * 0.42, now, 0.05);
+
+    activeVoices.forEach(v => {
+      v.kLpf.frequency.setTargetAtTime(cutHz, now, 0.06);
+      v.pLpf.frequency.setTargetAtTime(520 + sw * 1880, now, 0.08);
+      v.sLpf.frequency.setTargetAtTime(1600 + sw * 2100, now, 0.12);
+      v.pGain.gain.setTargetAtTime(pLvl * (0.28 + 0.72 * sw) * 0.14, now, 0.08);
+      v.sGain.gain.setTargetAtTime(sLvl * (0.14 + 0.86 * sw) * 0.13, now, 0.12);
+    });
+  }
+
+  function noteOn(midi, vel = 0.8) {
+    ensureAudio();
+    if (activeVoices.has(midi)) noteOff(midi);
+
+    const now = ctx.currentTime;
+    const sw = parseFloat($("swellRange").value);
+    const freq = midiToHz(midi);
+    const kMode = parseInt($("keysMode").value, 10);
+    const pMode = parseInt($("padMode").value, 10);
+    const kLvl = parseFloat($("keysLvl").value);
+    const pLvl = parseFloat($("padLvl").value);
+    const sLvl = parseFloat($("strLvl").value);
+    const wid  = parseFloat($("width").value);
+
+    const oscs = [];
+    // KEYS
+    const kGain = ctx.createGain();
+    const kLpf = ctx.createBiquadFilter(); kLpf.type = "lowpass"; kLpf.frequency.value = (680 + sw * 1680) * (0.6 + 0.6 * vel);
+    const kOsc1 = ctx.createOscillator();
+    const kOsc2 = ctx.createOscillator();
+    kOsc1.type = kMode === 3 ? "triangle" : "sine";
+    kOsc2.type = kMode === 2 ? "sine" : "triangle";
+    kOsc1.frequency.value = freq;
+    kOsc2.frequency.value = freq * (kMode === 3 ? 0.5 : (kMode === 2 ? 2.0 : 2.002));
+    const k2g = ctx.createGain(); k2g.gain.value = kMode === 0 ? 0.22 : (kMode === 1 ? 0.35 : 0.26);
+    kOsc1.connect(kLpf); kOsc2.connect(k2g); k2g.connect(kLpf);
+    kLpf.connect(kGain); kGain.connect(masterIn);
+    kGain.gain.setValueAtTime(0.0001, now);
+    kGain.gain.linearRampToValueAtTime(kLvl * vel * 0.22, now + (kMode === 3 ? 0.03 : 0.012));
+    if (kMode !== 3) kGain.gain.exponentialRampToValueAtTime(Math.max(0.0005, kLvl * vel * 0.06), now + 2.8);
+    kOsc1.start(now); kOsc2.start(now);
+    oscs.push(kOsc1, kOsc2);
+
+    // PAD (sub-cut >110 Hz, detuned stereo)
+    const pHpf = ctx.createBiquadFilter(); pHpf.type = "highpass"; pHpf.frequency.value = 110;
+    const pLpf = ctx.createBiquadFilter(); pLpf.type = "lowpass"; pLpf.frequency.value = 520 + sw * 1880;
+    const pGain = ctx.createGain();
+    const pPanL = ctx.createStereoPanner(); pPanL.pan.value = -wid * 0.85;
+    const pPanR = ctx.createStereoPanner(); pPanR.pan.value = wid * 0.85;
+    const p1 = ctx.createOscillator(); p1.type = "sawtooth"; p1.frequency.value = freq * 0.996;
+    const p2 = ctx.createOscillator(); p2.type = pMode === 1 ? "triangle" : "sawtooth"; p2.frequency.value = freq * (pMode === 1 ? 2.003 : 1.004);
+    p1.connect(pPanL); p2.connect(pPanR);
+    pPanL.connect(pHpf); pPanR.connect(pHpf);
+    pHpf.connect(pLpf); pLpf.connect(pGain); pGain.connect(masterIn);
+    pGain.gain.setValueAtTime(0.0001, now);
+    pGain.gain.linearRampToValueAtTime(pLvl * (0.28 + 0.72 * sw) * 0.14, now + 0.45);
+    p1.start(now); p2.start(now);
+    oscs.push(p1, p2);
+
+    // HALO STRINGS (sub-cut >240 Hz, optional +1 octave)
+    const sHpf = ctx.createBiquadFilter(); sHpf.type = "highpass"; sHpf.frequency.value = 240;
+    const sLpf = ctx.createBiquadFilter(); sLpf.type = "lowpass"; sLpf.frequency.value = 1600 + sw * 2100;
+    const sGain = ctx.createGain();
+    const sPanL = ctx.createStereoPanner(); sPanL.pan.value = -Math.min(1, wid * 0.95);
+    const sPanR = ctx.createStereoPanner(); sPanR.pan.value = Math.min(1, wid * 0.95);
+    const sFreq = freq * (octHalo ? 2.0 : 1.0);
+    const s1 = ctx.createOscillator(); s1.type = "sawtooth"; s1.frequency.value = sFreq * 0.9965;
+    const s2 = ctx.createOscillator(); s2.type = "sawtooth"; s2.frequency.value = sFreq * 1.0035;
+    s1.connect(sPanL); s2.connect(sPanR);
+    sPanL.connect(sHpf); sPanR.connect(sHpf);
+    sHpf.connect(sLpf); sLpf.connect(sGain); sGain.connect(masterIn);
+    sGain.gain.setValueAtTime(0.0001, now);
+    sGain.gain.linearRampToValueAtTime(sLvl * (0.14 + 0.86 * sw) * 0.13, now + 1.25);
+    s1.start(now); s2.start(now);
+    oscs.push(s1, s2);
+
+    activeVoices.set(midi, { oscs, kGain, pGain, sGain, kLpf, pLpf, sLpf });
+    const el = document.querySelector(`[data-midi="${midi}"]`);
+    if (el) el.classList.add("down");
+  }
+
+  function noteOff(midi) {
+    const v = activeVoices.get(midi);
+    if (!v || !ctx) return;
+    activeVoices.delete(midi);
+    const now = ctx.currentTime;
+    const rel = parseInt($("keysRel").value, 10) / 1000;
+    v.kGain.gain.cancelScheduledValues(now);
+    v.kGain.gain.setValueAtTime(Math.max(0.0001, v.kGain.gain.value), now);
+    v.kGain.gain.exponentialRampToValueAtTime(0.0001, now + rel);
+    v.pGain.gain.cancelScheduledValues(now);
+    v.pGain.gain.setValueAtTime(Math.max(0.0001, v.pGain.gain.value), now);
+    v.pGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+    v.sGain.gain.cancelScheduledValues(now);
+    v.sGain.gain.setValueAtTime(Math.max(0.0001, v.sGain.gain.value), now);
+    v.sGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
+    setTimeout(() => v.oscs.forEach(o => { try { o.stop(); } catch (_) {} }), 1550);
+    const el = document.querySelector(`[data-midi="${midi}"]`);
+    if (el) el.classList.remove("down");
+  }
+
+  function allOff() {
+    Array.from(activeVoices.keys()).forEach(noteOff);
+  }
+
+  function playChord(notes, holdMs = 0) {
+    allOff();
+    notes.forEach(n => noteOn(n, 0.78));
+    if (holdMs > 0) setTimeout(allOff, holdMs);
+  }
+
+  // Presets
+  PRESETS.forEach((p, idx) => {
+    const o = document.createElement("option");
+    o.value = idx; o.textContent = p.name;
+    $("presetSel").appendChild(o);
+  });
+  function applyPreset(idx) {
+    const p = PRESETS[idx];
+    $("swellRange").value = p.swell;
+    $("keysLvl").value = p.keysLvl;
+    $("padLvl").value = p.padLvl;
+    $("strLvl").value = p.strLvl;
+    $("keysMode").value = p.keysMode;
+    $("padMode").value = p.padMode;
+    octHalo = p.octHalo;
+    $("octHaloBtn").classList.toggle("active", octHalo);
+    $("pocketSel").value = p.pocket;
+    $("warmth").value = p.warmth;
+    $("width").value = p.width;
+    $("delayMix").value = p.delayMix;
+    $("delaySync").value = p.delaySync;
+    $("reverbMix").value = p.reverbMix;
+    $("shimmer").value = p.shimmer;
+    $("keysRel").value = p.keysRel;
+    updateGlobals();
+  }
+  $("presetSel").value = 1;
+  $("presetSel").addEventListener("change", e => applyPreset(parseInt(e.target.value, 10)));
+
+  // Wire controls
+  ["swellRange","keysLvl","padLvl","strLvl","keysMode","padMode","pocketSel","warmth","width","delayMix","delaySync","reverbMix","shimmer","keysRel"]
+    .forEach(id => $(id).addEventListener("input", updateGlobals));
+  $("octHaloBtn").addEventListener("click", () => { octHalo = !octHalo; $("octHaloBtn").classList.toggle("active", octHalo); });
+  $("stopBtn").addEventListener("click", () => { stopDemo(); allOff(); });
+
+  // Chords UI
+  function renderChords() {
+    const wrap = $("chordBtns"); wrap.innerHTML = "";
+    CHORDS[$("keySel").value].forEach(c => {
+      const b = document.createElement("button");
+      b.className = "chord-btn"; b.textContent = c.lbl;
+      b.addEventListener("mousedown", () => playChord(c.notes));
+      b.addEventListener("mouseup", allOff);
+      b.addEventListener("mouseleave", allOff);
+      wrap.appendChild(b);
+    });
+  }
+  $("keySel").addEventListener("change", renderChords);
+  renderChords();
+
+  // Auto Verse -> Chorus Swell Demo
+  function stopDemo() {
+    if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
+    $("demoBtn").textContent = "\u25B6 Auto Swell Demo";
+  }
+  $("demoBtn").addEventListener("click", () => {
+    if (demoTimer) { stopDemo(); allOff(); return; }
+    ensureAudio();
+    const list = CHORDS[$("keySel").value];
+    let step = 0;
+    const tick = () => {
+      const bar = step % 8;
+      const swellArc = bar < 4 ? (0.15 + bar * 0.12) : (0.62 + (bar - 4) * 0.12);
+      $("swellRange").value = Math.min(1, swellArc).toFixed(2);
+      updateGlobals();
+      playChord(list[step % 4].notes);
+      step++;
+    };
+    tick();
+    demoTimer = setInterval(tick, 2400);
+    $("demoBtn").textContent = "\u25A0 Stop Demo";
+  });
+
+  // On-screen 2-octave piano (C3=48 .. C5=72)
+  const kb = $("keyboard");
+  const whiteNotes = [48,50,52,53,55,57,59,60,62,64,65,67,69,71,72];
+  const blackDefs = [
+    { m: 49, pos: 4.5 }, { m: 51, pos: 11.2 }, { m: 54, pos: 24.5 }, { m: 56, pos: 31.2 }, { m: 58, pos: 37.9 },
+    { m: 61, pos: 51.2 }, { m: 63, pos: 57.9 }, { m: 66, pos: 71.2 }, { m: 68, pos: 77.9 }, { m: 70, pos: 84.5 }
+  ];
+  const noteNames = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+  whiteNotes.forEach(m => {
+    const k = document.createElement("div");
+    k.className = "wkey"; k.dataset.midi = m;
+    k.textContent = noteNames[m % 12] + (Math.floor(m / 12) - 1);
+    k.addEventListener("mousedown", () => noteOn(m));
+    k.addEventListener("mouseup", () => noteOff(m));
+    k.addEventListener("mouseleave", () => noteOff(m));
+    kb.appendChild(k);
+  });
+  blackDefs.forEach(b => {
+    const k = document.createElement("div");
+    k.className = "bkey"; k.dataset.midi = b.m; k.style.left = b.pos + "%";
+    k.addEventListener("mousedown", e => { e.stopPropagation(); noteOn(b.m); });
+    k.addEventListener("mouseup", e => { e.stopPropagation(); noteOff(b.m); });
+    k.addEventListener("mouseleave", () => noteOff(b.m));
+    kb.appendChild(k);
+  });
+
+  // Computer keyboard
+  const keyMap = { a:48, w:49, s:50, e:51, d:52, f:53, t:54, g:55, y:56, h:57, u:58, j:59, k:60 };
+  const held = new Set();
+  window.addEventListener("keydown", e => {
+    if (e.key === "ArrowUp") { $("swellRange").value = Math.min(1, parseFloat($("swellRange").value) + 0.05).toFixed(2); updateGlobals(); return; }
+    if (e.key === "ArrowDown") { $("swellRange").value = Math.max(0, parseFloat($("swellRange").value) - 0.05).toFixed(2); updateGlobals(); return; }
+    const m = keyMap[e.key.toLowerCase()];
+    if (m && !held.has(m)) { held.add(m); noteOn(m); }
+  });
+  window.addEventListener("keyup", e => {
+    const m = keyMap[e.key.toLowerCase()];
+    if (m) { held.delete(m); noteOff(m); }
+  });
+
+  // Web MIDI API
+  if (navigator.requestMIDIAccess) {
+    navigator.requestMIDIAccess().then(ma => {
+      const inputs = Array.from(ma.inputs.values());
+      $("midiStatus").textContent = inputs.length ? ("MIDI Connected: " + inputs[0].name) : "MIDI: Ready (no controller plugged in)";
+      inputs.forEach(inp => inp.onmidimessage = ev => {
+        const [st, d1, d2] = ev.data;
+        const cmd = st & 0xf0;
+        if (cmd === 0x90 && d2 > 0) noteOn(d1, d2 / 127);
+        else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(d1);
+        else if (cmd === 0xb0 && d1 === 1) { $("swellRange").value = (d2 / 127).toFixed(2); updateGlobals(); }
+      });
+    }).catch(() => { $("midiStatus").textContent = "MIDI: Unavailable in this browser context"; });
+  } else {
+    $("midiStatus").textContent = "MIDI: Not supported by browser";
+  }
+
+  // WAV recorder
+  function exportWav(leftChunks, rightChunks, sr) {
+    const len = leftChunks.reduce((s, a) => s + a.length, 0);
+    const buf = new ArrayBuffer(44 + len * 4);
+    const view = new DataView(buf);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, "RIFF"); view.setUint32(4, 36 + len * 4, true); str(8, "WAVE");
+    str(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 2, true);
+    view.setUint32(24, sr, true); view.setUint32(28, sr * 4, true); view.setUint16(32, 4, true); view.setUint16(34, 16, true);
+    str(36, "data"); view.setUint32(40, len * 4, true);
+    let offset = 44;
+    for (let c = 0; c < leftChunks.length; c++) {
+      const L = leftChunks[c], R = rightChunks[c];
+      for (let i = 0; i < L.length; i++) {
+        view.setInt16(offset, Math.max(-1, Math.min(1, L[i])) * 32767, true);
+        view.setInt16(offset + 2, Math.max(-1, Math.min(1, R[i])) * 32767, true);
+        offset += 4;
+      }
+    }
+    const blob = new Blob([buf], { type: "audio/wav" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "AetherChord_Preview.wav"; a.click();
+  }
+
+  $("recBtn").addEventListener("click", () => {
+    ensureAudio();
+    if (!isRec) {
+      recBuffersL = []; recBuffersR = []; isRec = true;
+      $("recBtn").classList.add("on"); $("recBtn").textContent = "\u25A0 Stop & Save WAV";
+    } else {
+      isRec = false;
+      $("recBtn").classList.remove("on"); $("recBtn").textContent = "\u25CF Rec WAV";
+      if (recBuffersL.length) exportWav(recBuffersL, recBuffersR, ctx.sampleRate);
+    }
+  });
+
+  applyPreset(1);
+})();
+</script>
+</body>
+</html>

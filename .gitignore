@@ -1,0 +1,19 @@
+# Build artifacts
+build/
+out/
+dist/
+.vs/
+CMakeUserPresets.json
+
+# IDE / OS
+*.user
+*.suo
+*.sln
+*.vcxproj*
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+
+# Local preview audio exports
+preview_output/
