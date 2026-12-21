@@ -10,31 +10,28 @@ struct ProfileDef
     const char* name;
     float inputTrimDb;
     bool peakGuard;
+    bool autoGain;
     float lowClean;
     float hpfHz;
     float deFizz;
     float clarity;
     float reWarm;
+    float airSpace;
     float widthRestoreDb;
     float monoMakerHz;
     float vocalPocket;
     int sidechainMode; // 0 Off, 1 Static Mid, 2 Vocal Sidechain
 };
 
-// Calibrated directly from Null Test measurements (Sum of Stems vs song.wav)
+// v1.1 profiles: phase-locked LR4 Mono-Maker, open Air Space on Side,
+// surgical 12.5 kHz AI De-Fizz, and Auto Gain-Match for honest comparisons.
 constexpr ProfileDef kProfiles[] = {
-    // 01: Full Stem Bus Null-Test fix (fixes +0.8..+1.4dB low/high bloat, restores ~1.8dB S/M width, guards clipping)
-    { "01. Full Stem Bus (Null-Test Fix)", -1.0f, true,  0.55f,  28.0f, 0.55f, 0.45f, 0.18f,  1.8f, 120.0f, 0.45f, 2 },
-    // 02: Guitar Stem (Pop-Rock wide ambient)
-    { "02. Guitar Stem (Pop-Rock)",        -0.5f, true,  0.48f, 110.0f, 0.65f, 0.40f, 0.28f,  2.2f, 150.0f, 0.55f, 1 },
-    // 03: Keyboard Stem (Warm Felt)
-    { "03. Keyboard Stem (Warm Felt)",      0.0f, true,  0.35f,  70.0f, 0.70f, 0.15f, 0.25f,  0.8f, 115.0f, 0.40f, 1 },
-    // 04: Strings / Synth Halo
-    { "04. Strings / Synth Halo",           0.0f, true,  0.60f, 210.0f, 0.60f, 0.35f, 0.20f,  2.6f, 220.0f, 0.55f, 2 },
-    // 05: Drums & Bass Glue
-    { "05. Drums & Bass Glue",             -0.8f, true,  0.25f,  28.0f, 0.40f, 0.25f, 0.30f,  0.6f, 110.0f, 0.20f, 0 },
-    // 06: Clean / Neutral
-    { "06. Clean / Bypass",                 0.0f, false, 0.00f,  20.0f, 0.00f, 0.00f, 0.00f,  0.0f,  60.0f, 0.00f, 0 },
+    { "01. Harmony Bus (Keys/Gtr/Pad/Str)", 0.0f, true, true, 0.35f,  60.0f, 0.35f, 0.35f, 0.22f, 0.55f, 2.2f,  85.0f, 0.40f, 2 },
+    { "02. Full Stem Bus (All Inst)",       0.0f, true, true, 0.25f,  26.0f, 0.35f, 0.30f, 0.18f, 0.45f, 1.8f,  75.0f, 0.35f, 2 },
+    { "03. Guitar Stem (Pop-Rock)",         0.0f, true, true, 0.30f,  95.0f, 0.45f, 0.35f, 0.25f, 0.50f, 2.4f, 100.0f, 0.45f, 1 },
+    { "04. Keyboard Stem (Warm Felt)",      0.0f, true, true, 0.25f,  55.0f, 0.40f, 0.15f, 0.25f, 0.30f, 1.2f,  85.0f, 0.35f, 1 },
+    { "05. Strings / Synth Halo",           0.0f, true, true, 0.40f, 180.0f, 0.35f, 0.30f, 0.20f, 0.65f, 2.6f, 160.0f, 0.45f, 2 },
+    { "06. Drums & Bass Glue",              0.0f, true, true, 0.15f,  26.0f, 0.25f, 0.25f, 0.28f, 0.20f, 0.8f,  90.0f, 0.00f, 0 },
 };
 
 constexpr int kNumProfiles = static_cast<int>(sizeof(kProfiles) / sizeof(kProfiles[0]));
@@ -59,20 +56,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout SunoStemPolishAudioProcessor
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
 
-    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("inputTrim", 1), "Input Trim dB", -6.0f, 6.0f, -1.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("inputTrim", 1), "Input Trim dB", -6.0f, 6.0f, 0.0f));
     p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID("peakGuard", 1), "Peak Guard (-1 dBFS)", true));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("lowClean", 1), "Low/LMid Clean", 0.0f, 1.0f, 0.55f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("hpfHz", 1), "HPF Hz", 20.0f, 250.0f, 28.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("deFizz", 1), "AI De-Fizz (10-18k)", 0.0f, 1.0f, 0.55f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("clarity", 1), "Clarity (1-4k)", 0.0f, 1.0f, 0.45f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("reWarm", 1), "Analog Re-Warm", 0.0f, 1.0f, 0.18f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("widthRestore", 1), "Width Restore dB", -3.0f, 4.0f, 1.8f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("monoMakerHz", 1), "Mono-Maker Hz", 60.0f, 250.0f, 120.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("vocalPocket", 1), "Vocal Pocket", 0.0f, 1.0f, 0.45f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID("autoGain", 1), "Auto Gain-Match", true));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("lowClean", 1), "Low/LMid Clean", 0.0f, 1.0f, 0.35f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("hpfHz", 1), "HPF Hz", 20.0f, 250.0f, 60.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("deFizz", 1), "AI De-Fizz (12-18k)", 0.0f, 1.0f, 0.35f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("clarity", 1), "Clarity (1-4k)", 0.0f, 1.0f, 0.35f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("reWarm", 1), "Analog Re-Warm", 0.0f, 1.0f, 0.22f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("airSpace", 1), "Air Space (Side)", 0.0f, 1.0f, 0.55f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("widthRestore", 1), "Width Restore dB", -3.0f, 5.0f, 2.2f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("monoMakerHz", 1), "Mono-Maker Hz", 50.0f, 250.0f, 85.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("vocalPocket", 1), "Vocal Pocket", 0.0f, 1.0f, 0.40f));
     p.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID("sidechainMode", 1), "Pocket Mode",
         juce::StringArray { "Off", "Static Mid", "Vocal Sidechain" }, 2));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID("mix", 1), "Mix", 0.0f, 1.0f, 1.0f));
-    p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID("bypass", 1), "Bypass", false));
 
     return { p.begin(), p.end() };
 }
@@ -97,7 +95,9 @@ void SunoStemPolishAudioProcessor::prepareToPlay(double sr, int)
     dynamicMidPocket.reset();
 
     scEnv = 0.0f;
-    fizzEnv = 0.0f;
+    inRmsSq = 1.0e-4f;
+    outRmsSq = 1.0e-4f;
+    autoGainLin = 1.0f;
     lastHpfHz = -1.0f;
     lastLowClean = -1.0f;
     lastDeFizz = -1.0f;
@@ -157,19 +157,20 @@ void SunoStemPolishAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     float* chL = mainBus.getWritePointer(0);
     float* chR = mainBus.getWritePointer(1);
 
-    const float inputTrimDb  = apvts.getRawParameterValue("inputTrim")->load();
-    const bool peakGuardOn   = apvts.getRawParameterValue("peakGuard")->load() > 0.5f;
-    const float lowClean     = apvts.getRawParameterValue("lowClean")->load();
-    const float hpfHz        = apvts.getRawParameterValue("hpfHz")->load();
-    const float deFizz       = apvts.getRawParameterValue("deFizz")->load();
-    const float clarity      = apvts.getRawParameterValue("clarity")->load();
-    const float reWarm       = apvts.getRawParameterValue("reWarm")->load();
-    const float widthDb      = apvts.getRawParameterValue("widthRestore")->load();
-    const float monoMakerHz  = apvts.getRawParameterValue("monoMakerHz")->load();
-    const float vocalPocket  = apvts.getRawParameterValue("vocalPocket")->load();
-    const int scMode         = static_cast<int>(apvts.getRawParameterValue("sidechainMode")->load());
-    const float mix          = apvts.getRawParameterValue("mix")->load();
-    const bool bypassed      = apvts.getRawParameterValue("bypass")->load() > 0.5f;
+    const float inputTrimDb = apvts.getRawParameterValue("inputTrim")->load();
+    const bool peakGuardOn  = apvts.getRawParameterValue("peakGuard")->load() > 0.5f;
+    const bool autoGainOn   = apvts.getRawParameterValue("autoGain")->load() > 0.5f;
+    const float lowClean    = apvts.getRawParameterValue("lowClean")->load();
+    const float hpfHz       = apvts.getRawParameterValue("hpfHz")->load();
+    const float deFizz      = apvts.getRawParameterValue("deFizz")->load();
+    const float clarity     = apvts.getRawParameterValue("clarity")->load();
+    const float reWarm      = apvts.getRawParameterValue("reWarm")->load();
+    const float airSpace    = apvts.getRawParameterValue("airSpace")->load();
+    const float widthDb     = apvts.getRawParameterValue("widthRestore")->load();
+    const float monoMakerHz = apvts.getRawParameterValue("monoMakerHz")->load();
+    const float vocalPocket = apvts.getRawParameterValue("vocalPocket")->load();
+    const int scMode        = static_cast<int>(apvts.getRawParameterValue("sidechainMode")->load());
+    const float mix         = apvts.getRawParameterValue("mix")->load();
 
     // Input metering
     float peakIn = 0.0f;
@@ -177,14 +178,15 @@ void SunoStemPolishAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         peakIn = std::max(peakIn, std::max(std::abs(chL[i]), std::abs(chR[i])));
     inPeakDb.store(linToDb(peakIn), std::memory_order_relaxed);
 
-    if (bypassed || mix <= 0.0001f)
+    if (mix <= 0.0001f)
     {
         outPeakDb.store(linToDb(peakIn), std::memory_order_relaxed);
         scDuckDb.store(0.0f, std::memory_order_relaxed);
+        autoGainDb.store(0.0f, std::memory_order_relaxed);
         return;
     }
 
-    // Update block-rate surgical restoration EQ filters
+    // Update block-rate surgical restoration EQ filters (v1.1 recalibration)
     if (std::abs(hpfHz - lastHpfHz) > 0.5f)
     {
         lastHpfHz = hpfHz;
@@ -193,25 +195,27 @@ void SunoStemPolishAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     if (std::abs(lowClean - lastLowClean) > 0.005f)
     {
         lastLowClean = lowClean;
-        // Targets measured +0.9..+1.4 dB Sub/LMid stem bloat
-        lowCleanShelf.setLowShelf(320.0f, 0.65f, -lowClean * 2.4f);
+        lowCleanShelf.setLowShelf(220.0f, 0.65f, -lowClean * 1.8f);
     }
     if (std::abs(deFizz - lastDeFizz) > 0.005f)
     {
         lastDeFizz = deFizz;
-        // Targets measured +0.7..+1.4 dB 10-18 kHz AI separation fizz
-        deFizzShelf.setHighShelf(9500.0f, 0.70710678f, -deFizz * 3.0f);
-        deRingPeak.setPeak(11500.0f, 1.4f, -deFizz * 1.8f);
+        // Focused strictly on 12.5-18 kHz AI separation fizz so 5-10 kHz Air breathes freely
+        deFizzShelf.setHighShelf(12500.0f, 0.70710678f, -deFizz * 1.8f);
+        deRingPeak.setPeak(13500.0f, 1.8f, -deFizz * 0.9f);
     }
     if (std::abs(clarity - lastClarity) > 0.005f)
     {
         lastClarity = clarity;
-        clarityPeak.setPeak(2200.0f, 0.85f, clarity * 1.4f);
+        clarityPeak.setPeak(2400.0f, 0.85f, clarity * 1.2f);
     }
 
     const float trimLin = std::pow(10.0f, inputTrimDb / 20.0f);
+    const float sideAirDb = airSpace * 2.2f;
     const float scAtk = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.008));
     const float scRel = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.140));
+    const float rmsCoef = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.400));
+    const float agSmooth = 1.0f - std::exp(-1.0f / static_cast<float>(sampleRate * 0.250));
 
     const float* scL = (hasSidechain && scBus.getNumChannels() >= 1) ? scBus.getReadPointer(0) : nullptr;
     const float* scR = (hasSidechain && scBus.getNumChannels() >= 2) ? scBus.getReadPointer(1) : scL;
@@ -240,27 +244,26 @@ void SunoStemPolishAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         if (clarity > 0.005f)
             clarityPeak.processStereo(L, R);
 
-        // 2. Subtle harmonic fill for hollowed stem mids
+        // 2. Subtle analog harmonic fill for hollowed stem mids
         if (reWarm > 0.005f)
-            saturator.processStereo(L, R, reWarm * 0.45f);
+            saturator.processStereo(L, R, reWarm * 0.38f);
 
-        // 3. Stereo width restoration + Mono-Maker
-        midSide.processSample(L, R, widthDb, monoMakerHz, 0.0f, 0.0f);
+        // 3. Phase-locked LR4 Stereo Width Restore + Side Air Space
+        midSide.processSample(L, R, widthDb, monoMakerHz, 0.0f, 0.0f, sideAirDb);
 
         // 4. Vocal Pocket (Static Mid OR Sidechain Dynamic Mid from real lead vocal)
         float midScoopDb = 0.0f;
         if (scMode == 1 && vocalPocket > 0.005f)
         {
-            midScoopDb = -vocalPocket * 3.0f;
+            midScoopDb = -vocalPocket * 2.6f;
         }
         else if (scMode == 2 && vocalPocket > 0.005f && scL != nullptr)
         {
             const float sv = 0.5f * (std::abs(scL[i]) + std::abs(scR[i]));
             const float coef = (sv > scEnv) ? scAtk : scRel;
             scEnv += (sv - scEnv) * coef;
-            // Smooth duck response once vocal crosses ~-34 dBFS (0.02)
             const float active = std::clamp((scEnv - 0.018f) * 5.2f, 0.0f, 1.0f);
-            midScoopDb = -active * vocalPocket * 4.5f;
+            midScoopDb = -active * vocalPocket * 4.2f;
         }
         else
         {
@@ -282,7 +285,27 @@ void SunoStemPolishAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         }
         maxDuckDb = std::min(maxDuckDb, midScoopDb);
 
-        // 5. Peak Guard (-1.0 dBFS soft knee prevents +1.9 dB sum clipping)
+        // 5. Smooth Auto Gain-Match so toggling DAW power compares at matched loudness
+        const float inPow  = 0.5f * (dryL * dryL + dryR * dryR);
+        const float outPow = 0.5f * (L * L + R * R);
+        if (autoGainOn)
+        {
+            if (inPow > 3.16e-5f) // above -45 dBFS
+            {
+                inRmsSq  += (inPow  - inRmsSq)  * rmsCoef;
+                outRmsSq += (outPow - outRmsSq) * rmsCoef;
+                const float target = std::clamp(std::sqrt(inRmsSq / (outRmsSq + 1.0e-12f)), 0.707f, 1.45f);
+                autoGainLin += (target - autoGainLin) * agSmooth;
+            }
+        }
+        else
+        {
+            autoGainLin += (1.0f - autoGainLin) * agSmooth;
+        }
+        L *= autoGainLin;
+        R *= autoGainLin;
+
+        // 6. Soft-Clip Peak Guard (-1.0 dBFS)
         if (peakGuardOn)
         {
             L = aether::dsp::SoftClipGuard::process(L, 0.89125094f);
@@ -298,6 +321,7 @@ void SunoStemPolishAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
 
     outPeakDb.store(linToDb(peakOut), std::memory_order_relaxed);
     scDuckDb.store(maxDuckDb, std::memory_order_relaxed);
+    autoGainDb.store(linToDb(autoGainLin), std::memory_order_relaxed);
 }
 
 int SunoStemPolishAudioProcessor::getNumPrograms()
@@ -339,16 +363,17 @@ void SunoStemPolishAudioProcessor::applyProfile(int index)
 
     setParam("inputTrim",     pr.inputTrimDb);
     setParam("peakGuard",     pr.peakGuard ? 1.0f : 0.0f);
+    setParam("autoGain",      pr.autoGain ? 1.0f : 0.0f);
     setParam("lowClean",      pr.lowClean);
     setParam("hpfHz",         pr.hpfHz);
     setParam("deFizz",        pr.deFizz);
     setParam("clarity",       pr.clarity);
     setParam("reWarm",        pr.reWarm);
+    setParam("airSpace",      pr.airSpace);
     setParam("widthRestore",  pr.widthRestoreDb);
     setParam("monoMakerHz",   pr.monoMakerHz);
     setParam("vocalPocket",   pr.vocalPocket);
     setParam("sidechainMode", static_cast<float>(pr.sidechainMode));
-    setParam("bypass",        0.0f);
 }
 
 void SunoStemPolishAudioProcessor::getStateInformation(juce::MemoryBlock& destData)

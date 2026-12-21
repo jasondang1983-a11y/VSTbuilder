@@ -23,9 +23,10 @@ private:
     float inDb = -60.0f;
     float outDb = -60.0f;
     float duckDb = 0.0f;
+    float agDb = 0.0f;
 
     juce::ComboBox profileBox;
-    juce::ToggleButton bypassBtn { "A/B BYPASS" };
+    juce::ToggleButton autoGainBtn { "AUTO GAIN" };
     juce::Slider mixKnob;
     juce::Label mixLbl;
 
@@ -38,9 +39,9 @@ private:
     juce::Slider deFizzKnob, lowCleanKnob, hpfKnob, clarityKnob, reWarmKnob;
     juce::Label deFizzLbl, lowCleanLbl, hpfLbl, clarityLbl, reWarmLbl;
 
-    // 3. Stereo Restore
-    juce::Slider widthKnob, monoKnob;
-    juce::Label widthLbl, monoLbl;
+    // 3. Stereo Restore (Phase-Locked LR4 + Side Air Space)
+    juce::Slider widthKnob, airSpaceKnob, monoKnob;
+    juce::Label widthLbl, airSpaceLbl, monoLbl;
 
     // 4. Vocal Pocket
     juce::Slider pocketKnob;
@@ -51,9 +52,9 @@ private:
     using ComboAtt  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
-    std::unique_ptr<ButtonAtt> bypassAtt, peakGuardAtt;
+    std::unique_ptr<ButtonAtt> autoGainAtt, peakGuardAtt;
     std::unique_ptr<SliderAtt> mixAtt, trimAtt, deFizzAtt, lowCleanAtt, hpfAtt, clarityAtt, reWarmAtt;
-    std::unique_ptr<SliderAtt> widthAtt, monoAtt, pocketAtt;
+    std::unique_ptr<SliderAtt> widthAtt, airSpaceAtt, monoAtt, pocketAtt;
     std::unique_ptr<ComboAtt> scModeAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SunoStemPolishAudioProcessorEditor)

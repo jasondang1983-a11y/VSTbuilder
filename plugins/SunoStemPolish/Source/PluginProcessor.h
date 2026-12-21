@@ -42,6 +42,7 @@ public:
     float getInPeakDb() const noexcept  { return inPeakDb.load(std::memory_order_relaxed); }
     float getOutPeakDb() const noexcept { return outPeakDb.load(std::memory_order_relaxed); }
     float getScDuckDb() const noexcept  { return scDuckDb.load(std::memory_order_relaxed); }
+    float getAutoGainDb() const noexcept { return autoGainDb.load(std::memory_order_relaxed); }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -57,16 +58,20 @@ private:
     aether::dsp::TapeSaturator saturator;
 
     float scEnv = 0.0f;
+    float inRmsSq = 1.0e-4f;
+    float outRmsSq = 1.0e-4f;
+    float autoGainLin = 1.0f;
+
     float lastHpfHz = -1.0f;
     float lastLowClean = -1.0f;
     float lastDeFizz = -1.0f;
     float lastClarity = -1.0f;
     float lastMidScoopDb = 0.0f;
-    float fizzEnv = 0.0f;
 
     std::atomic<float> inPeakDb { -60.0f };
     std::atomic<float> outPeakDb { -60.0f };
     std::atomic<float> scDuckDb { 0.0f };
+    std::atomic<float> autoGainDb { 0.0f };
     int currentProfileIndex = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SunoStemPolishAudioProcessor)

@@ -10,6 +10,7 @@ const juce::Colour kCardBorder (0xff2b3a50);
 const juce::Colour kTeal       (0xff3fd4b8);
 const juce::Colour kAmber      (0xfff2b154);
 const juce::Colour kCoral      (0xfff07167);
+const juce::Colour kSky        (0xff67b7f7);
 const juce::Colour kTextMain   (0xffedf2fa);
 const juce::Colour kTextMuted  (0xff92a3b8);
 } // namespace
@@ -29,9 +30,9 @@ SunoStemPolishAudioProcessorEditor::SunoStemPolishAudioProcessorEditor(SunoStemP
     };
     addAndMakeVisible(profileBox);
 
-    bypassBtn.setColour(juce::ToggleButton::tickColourId, kCoral);
-    addAndMakeVisible(bypassBtn);
-    bypassAtt = std::make_unique<ButtonAtt>(apvts, "bypass", bypassBtn);
+    autoGainBtn.setColour(juce::ToggleButton::tickColourId, kTeal);
+    addAndMakeVisible(autoGainBtn);
+    autoGainAtt = std::make_unique<ButtonAtt>(apvts, "autoGain", autoGainBtn);
 
     setupKnob(mixKnob);
     mixKnob.setColour(juce::Slider::rotarySliderFillColourId, kTeal);
@@ -56,7 +57,7 @@ SunoStemPolishAudioProcessorEditor::SunoStemPolishAudioProcessorEditor(SunoStemP
     setupKnob(reWarmKnob);
     reWarmKnob.setColour(juce::Slider::rotarySliderFillColourId, kAmber);
 
-    styleLabel(deFizzLbl, "DE-FIZZ 10-18k", 10.0f, true);
+    styleLabel(deFizzLbl, "DE-FIZZ 12-18k", 9.8f, true);
     styleLabel(lowCleanLbl, "LOW CLEAN", 10.0f, true);
     styleLabel(hpfLbl, "HPF", 10.0f, true);
     styleLabel(clarityLbl, "CLARITY 1-4k", 10.0f, true);
@@ -68,13 +69,19 @@ SunoStemPolishAudioProcessorEditor::SunoStemPolishAudioProcessorEditor(SunoStemP
     clarityAtt  = std::make_unique<SliderAtt>(apvts, "clarity", clarityKnob);
     reWarmAtt   = std::make_unique<SliderAtt>(apvts, "reWarm", reWarmKnob);
 
-    // Module 3: Stereo Restore
+    // Module 3: Stereo Restore (Phase-Locked LR4 + Side Air Space)
     setupKnob(widthKnob, " dB");
+    setupKnob(airSpaceKnob);
+    airSpaceKnob.setColour(juce::Slider::rotarySliderFillColourId, kSky);
     setupKnob(monoKnob, " Hz");
-    styleLabel(widthLbl, "WIDTH S/M", 10.5f, true);
-    styleLabel(monoLbl, "MONO-MAKER", 10.5f, true);
-    widthAtt = std::make_unique<SliderAtt>(apvts, "widthRestore", widthKnob);
-    monoAtt  = std::make_unique<SliderAtt>(apvts, "monoMakerHz", monoKnob);
+
+    styleLabel(widthLbl, "WIDTH S/M", 10.0f, true);
+    styleLabel(airSpaceLbl, "AIR SPACE", 10.0f, true);
+    styleLabel(monoLbl, "MONO-MAKER", 10.0f, true);
+
+    widthAtt    = std::make_unique<SliderAtt>(apvts, "widthRestore", widthKnob);
+    airSpaceAtt = std::make_unique<SliderAtt>(apvts, "airSpace", airSpaceKnob);
+    monoAtt     = std::make_unique<SliderAtt>(apvts, "monoMakerHz", monoKnob);
 
     // Module 4: Vocal Pocket
     setupKnob(pocketKnob);
@@ -117,8 +124,10 @@ void SunoStemPolishAudioProcessorEditor::timerCallback()
     inDb = processor.getInPeakDb();
     outDb = processor.getOutPeakDb();
     duckDb = processor.getScDuckDb();
+    agDb = processor.getAutoGainDb();
     repaint(648, 70, 100, 360);
-    repaint(350, 376, 286, 40);
+    repaint(350, 370, 286, 46);
+    repaint(20, 224, 174, 16);
 }
 
 void SunoStemPolishAudioProcessorEditor::paint(juce::Graphics& g)
@@ -138,7 +147,7 @@ void SunoStemPolishAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawText("SUNO STEM POLISH", 20, 10, 220, 24, juce::Justification::centredLeft);
     g.setColour(kTextMuted);
     g.setFont(juce::Font(juce::FontOptions(10.5f)));
-    g.drawText("Null-Test Restoration  |  Zero Added Reverb", 20, 34, 240, 18, juce::Justification::centredLeft);
+    g.drawText("v1.1  |  Phase-Locked Stereo & Vocal Pocket", 20, 34, 250, 18, juce::Justification::centredLeft);
 
     auto drawCard = [&](juce::Rectangle<float> r, const juce::String& title)
     {
@@ -153,8 +162,14 @@ void SunoStemPolishAudioProcessorEditor::paint(juce::Graphics& g)
 
     drawCard({ 18.0f,  78.0f, 178.0f, 162.0f }, "GAIN & PEAK GUARD");
     drawCard({ 210.0f, 78.0f, 434.0f, 162.0f }, "AI DE-FIZZ & CLEAN");
-    drawCard({ 18.0f, 256.0f, 318.0f, 164.0f }, "STEREO RESTORE");
+    drawCard({ 18.0f, 256.0f, 318.0f, 164.0f }, "STEREO RESTORE (LR4)");
     drawCard({ 350.0f, 256.0f, 294.0f, 164.0f }, "VOCAL POCKET");
+
+    // Auto gain readout inside Gain card
+    g.setColour(kTextMuted);
+    g.setFont(juce::Font(juce::FontOptions(9.5f)));
+    const juce::String agSign = (agDb >= 0.0f) ? "+" : "";
+    g.drawText("AUTO MAKEUP: " + agSign + juce::String(agDb, 1) + " dB", 28, 222, 158, 16, juce::Justification::centred);
 
     // Live Sidechain Ducking bar
     const juce::Rectangle<float> duckTrack(368.0f, 392.0f, 258.0f, 10.0f);
@@ -201,15 +216,15 @@ void SunoStemPolishAudioProcessorEditor::paint(juce::Graphics& g)
 
 void SunoStemPolishAudioProcessorEditor::resized()
 {
-    profileBox.setBounds(256, 16, 268, 30);
-    bypassBtn.setBounds(538, 18, 110, 26);
-    mixKnob.setBounds(668, 4, 68, 56);
-    mixLbl.setBounds(636, 24, 34, 16);
+    profileBox.setBounds(264, 16, 262, 30);
+    autoGainBtn.setBounds(538, 18, 102, 26);
+    mixKnob.setBounds(672, 4, 68, 56);
+    mixLbl.setBounds(640, 24, 34, 16);
 
     // Module 1: Gain & Peak Guard
-    trimKnob.setBounds(64, 118, 86, 84);
-    trimLbl.setBounds(50, 102, 114, 16);
-    peakGuardBtn.setBounds(34, 204, 148, 24);
+    trimKnob.setBounds(64, 114, 86, 80);
+    trimLbl.setBounds(50, 100, 114, 16);
+    peakGuardBtn.setBounds(34, 196, 148, 22);
 
     // Module 2: AI De-Fizz & Clean (5 knobs)
     const int k2y = 126;
@@ -221,9 +236,13 @@ void SunoStemPolishAudioProcessorEditor::resized()
     clarityKnob.setBounds(474, k2y, k2w, k2h);   clarityLbl.setBounds(468, k2y - 16, 90, 16);
     reWarmKnob.setBounds(556, k2y, k2w, k2h);    reWarmLbl.setBounds(552, k2y - 16, 86, 16);
 
-    // Module 3: Stereo Restore
-    widthKnob.setBounds(62, 304, 92, 90);  widthLbl.setBounds(56, 286, 104, 16);
-    monoKnob.setBounds(198, 304, 92, 90);  monoLbl.setBounds(192, 286, 104, 16);
+    // Module 3: Stereo Restore (3 evenly spaced knobs: Width, Air Space, Mono-Maker)
+    const int k3y = 306;
+    const int k3w = 84;
+    const int k3h = 86;
+    widthKnob.setBounds(34, k3y, k3w, k3h);      widthLbl.setBounds(28, k3y - 18, 96, 16);
+    airSpaceKnob.setBounds(135, k3y, k3w, k3h);  airSpaceLbl.setBounds(129, k3y - 18, 96, 16);
+    monoKnob.setBounds(236, k3y, k3w, k3h);      monoLbl.setBounds(230, k3y - 18, 96, 16);
 
     // Module 4: Vocal Pocket
     pocketKnob.setBounds(368, 290, 82, 78);

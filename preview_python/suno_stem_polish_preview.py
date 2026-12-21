@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Exact Python DSP mirror of SunoStemPolish.vst3 (zero added reverb/delay).
-Runs surgical Null-Test restoration on a Suno stem folder or single WAV,
-prints Before vs After comparison against song.wav, and writes short 16-bit A/B previews.
+Exact Python DSP mirror of SunoStemPolish.vst3 v1.1 (zero added reverb/delay).
+Features phase-locked 4th-order Linkwitz-Riley (LR4) Mono-Maker, Side Air Space shelf,
+focused 12.5 kHz AI De-Fizz, Auto Gain-Match, and -1.0 dBFS Soft-Clip Peak Guard.
 """
 import argparse
 import os
@@ -23,27 +23,34 @@ BANDS = [
 ]
 
 PROFILES = {
+    "harmony": dict(
+        input_trim_db=0.0, peak_guard=True, auto_gain=True, low_clean=0.35, hpf_hz=60.0,
+        de_fizz=0.35, clarity=0.35, re_warm=0.22, air_space=0.55, width_db=2.2, mono_hz=85.0,
+        vocal_pocket=0.0,
+    ),
     "full_bus": dict(
-        input_trim_db=-1.0, peak_guard=True, low_clean=0.55, hpf_hz=28.0,
-        de_fizz=0.55, clarity=0.45, re_warm=0.18, width_db=1.8, mono_hz=120.0,
+        input_trim_db=0.0, peak_guard=True, auto_gain=True, low_clean=0.25, hpf_hz=26.0,
+        de_fizz=0.35, clarity=0.30, re_warm=0.18, air_space=0.45, width_db=1.8, mono_hz=75.0,
         vocal_pocket=0.0,
     ),
     "guitar": dict(
-        input_trim_db=-0.5, peak_guard=True, low_clean=0.48, hpf_hz=110.0,
-        de_fizz=0.65, clarity=0.40, re_warm=0.28, width_db=2.2, mono_hz=150.0,
-        vocal_pocket=0.55,
+        input_trim_db=0.0, peak_guard=True, auto_gain=True, low_clean=0.30, hpf_hz=95.0,
+        de_fizz=0.45, clarity=0.35, re_warm=0.25, air_space=0.50, width_db=2.4, mono_hz=100.0,
+        vocal_pocket=0.45,
     ),
     "keyboard": dict(
-        input_trim_db=0.0, peak_guard=True, low_clean=0.35, hpf_hz=70.0,
-        de_fizz=0.70, clarity=0.15, re_warm=0.25, width_db=0.8, mono_hz=115.0,
-        vocal_pocket=0.40,
+        input_trim_db=0.0, peak_guard=True, auto_gain=True, low_clean=0.25, hpf_hz=55.0,
+        de_fizz=0.40, clarity=0.15, re_warm=0.25, air_space=0.30, width_db=1.2, mono_hz=85.0,
+        vocal_pocket=0.35,
     ),
     "strings_synth": dict(
-        input_trim_db=0.0, peak_guard=True, low_clean=0.60, hpf_hz=210.0,
-        de_fizz=0.60, clarity=0.35, re_warm=0.20, width_db=2.6, mono_hz=220.0,
-        vocal_pocket=0.55,
+        input_trim_db=0.0, peak_guard=True, auto_gain=True, low_clean=0.40, hpf_hz=180.0,
+        de_fizz=0.35, clarity=0.30, re_warm=0.20, air_space=0.65, width_db=2.6, mono_hz=160.0,
+        vocal_pocket=0.45,
     ),
 }
+
+HARMONY_KEYWORDS = ("guitar", "keyboard", "strings", "synth", "other")
 
 
 def rbj_biquad(kind, sr, freq, q=0.70710678, gain_db=0.0):
@@ -55,7 +62,10 @@ def rbj_biquad(kind, sr, freq, q=0.70710678, gain_db=0.0):
     alpha = sn / (2.0 * qc)
     A = 10.0 ** (gain_db / 40.0)
 
-    if kind == "hpf":
+    if kind == "lpf":
+        b0, b1, b2 = (1 - cs) * 0.5, (1 - cs), (1 - cs) * 0.5
+        a0, a1, a2 = 1 + alpha, -2 * cs, 1 - alpha
+    elif kind == "hpf":
         b0, b1, b2 = (1 + cs) * 0.5, -(1 + cs), (1 + cs) * 0.5
         a0, a1, a2 = 1 + alpha, -2 * cs, 1 - alpha
     elif kind == "peak":
@@ -96,23 +106,23 @@ def soft_clip_guard(x, ceiling=0.89125094):
     return out
 
 
-def process_polish(audio, sr, cfg, vocal_sc=None):
-    x = audio.astype(np.float64, copy=True)
-    x *= 10.0 ** (cfg["input_trim_db"] / 20.0)
+def process_polish(audio, sr, cfg):
+    dry = audio.astype(np.float64, copy=False)
+    x = dry * (10.0 ** (cfg["input_trim_db"] / 20.0))
 
-    # 1. Surgical cleanup EQ (matches SunoStemPolish.vst3)
+    # 1. Surgical cleanup EQ (v1.1)
     if cfg["hpf_hz"] > 20.5:
         x = sosfilt(rbj_biquad("hpf", sr, cfg["hpf_hz"]), x, axis=0)
     if cfg["low_clean"] > 0.005:
-        x = sosfilt(rbj_biquad("lowshelf", sr, 320.0, 0.65, -cfg["low_clean"] * 2.4), x, axis=0)
+        x = sosfilt(rbj_biquad("lowshelf", sr, 220.0, 0.65, -cfg["low_clean"] * 1.8), x, axis=0)
     if cfg["de_fizz"] > 0.005:
-        x = sosfilt(rbj_biquad("highshelf", sr, 9500.0, 0.707, -cfg["de_fizz"] * 3.0), x, axis=0)
-        x = sosfilt(rbj_biquad("peak", sr, 11500.0, 1.4, -cfg["de_fizz"] * 1.8), x, axis=0)
+        x = sosfilt(rbj_biquad("highshelf", sr, 12500.0, 0.70710678, -cfg["de_fizz"] * 1.8), x, axis=0)
+        x = sosfilt(rbj_biquad("peak", sr, 13500.0, 1.8, -cfg["de_fizz"] * 0.9), x, axis=0)
     if cfg["clarity"] > 0.005:
-        x = sosfilt(rbj_biquad("peak", sr, 2200.0, 0.85, cfg["clarity"] * 1.4), x, axis=0)
+        x = sosfilt(rbj_biquad("peak", sr, 2400.0, 0.85, cfg["clarity"] * 1.2), x, axis=0)
 
     # 2. Subtle analog re-warm
-    amt = cfg["re_warm"] * 0.45
+    amt = cfg["re_warm"] * 0.38
     if amt > 0.002:
         drive = 1.0 + amt * 2.2
         bias = amt * 0.04
@@ -122,23 +132,41 @@ def process_polish(audio, sr, cfg, vocal_sc=None):
         x = x * (1.0 - blend) + wet * blend
         x = sosfilt(rbj_biquad("hpf", sr, 20.0), x, axis=0)
 
-    # 3. Mid/Side Stereo Restore + Mono-Maker
+    # 3. Phase-locked 4th-order Linkwitz-Riley (LR4) Mid/Side Mono-Maker + Side Air Space
     mid = 0.5 * (x[:, 0] + x[:, 1])
     side = 0.5 * (x[:, 0] - x[:, 1])
-    side = sosfilt(rbj_biquad("hpf", sr, cfg["mono_hz"]), side)
-    side *= 10.0 ** (cfg["width_db"] / 20.0)
 
-    # 4. Vocal Pocket (static Mid scoop)
-    if cfg["vocal_pocket"] > 0.005 and vocal_sc is None:
-        mid = sosfilt(rbj_biquad("peak", sr, 900.0, 0.85, -cfg["vocal_pocket"] * 3.0), mid)
+    lp = rbj_biquad("lpf", sr, cfg["mono_hz"], 0.70710678)
+    hp = rbj_biquad("hpf", sr, cfg["mono_hz"], 0.70710678)
+    mid_low = sosfilt(lp, sosfilt(lp, mid))
+    mid_high = sosfilt(hp, sosfilt(hp, mid))
+    mid = mid_low + mid_high
+
+    side = sosfilt(hp, sosfilt(hp, side)) * (10.0 ** (cfg["width_db"] / 20.0))
+    side_air_db = cfg["air_space"] * 2.2
+    if abs(side_air_db) > 0.02:
+        side = sosfilt(rbj_biquad("highshelf", sr, 4500.0, 0.70710678, side_air_db), side)
+
+    # 4. Optional static vocal pocket
+    if cfg["vocal_pocket"] > 0.005:
+        mid = sosfilt(rbj_biquad("peak", sr, 900.0, 0.85, -cfg["vocal_pocket"] * 2.6), mid)
 
     y = np.stack([mid + side, mid - side], axis=1)
 
-    # 5. Soft-clip Peak Guard (-1.0 dBFS)
+    # 5. Auto Gain-Match RMS (bounded -3.0 .. +3.2 dB)
+    makeup_db = 0.0
+    if cfg["auto_gain"]:
+        in_rms = np.sqrt(np.mean(dry ** 2) + 1e-12)
+        out_rms = np.sqrt(np.mean(y ** 2) + 1e-12)
+        gain = float(np.clip(in_rms / out_rms, 0.707, 1.45))
+        y *= gain
+        makeup_db = 20.0 * np.log10(gain)
+
+    # 6. Soft-clip Peak Guard (-1.0 dBFS)
     if cfg["peak_guard"]:
         y = soft_clip_guard(y, 0.89125094)
 
-    return y.astype(np.float32)
+    return y.astype(np.float32), makeup_db
 
 
 def measure_bands(audio, sr):
@@ -181,60 +209,78 @@ def find_song_files(song_dir):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="SunoStemPolish Python DSP Mirror & Null-Test Preview")
-    ap.add_argument("--song-dir", required=True, help="Path to a song folder containing song.wav and Stems/")
-    ap.add_argument("--profile", default="full_bus", choices=list(PROFILES.keys()))
+    ap = argparse.ArgumentParser(description="SunoStemPolish v1.1 Python DSP Mirror")
+    ap.add_argument("--song-dir", required=True)
+    ap.add_argument("--mode", default="full_bus", choices=["full_bus", "harmony"])
+    ap.add_argument("--profile", default=None, choices=list(PROFILES.keys()))
     ap.add_argument("--out-dir", default="preview_output")
-    ap.add_argument("--clip-start", type=float, default=180.0, help="Start time (s) for 25s A/B clip")
-    ap.add_argument("--clip-len", type=float, default=25.0, help="Length (s) for A/B clip")
+    ap.add_argument("--clip-start", type=float, default=75.0)
+    ap.add_argument("--clip-len", type=float, default=20.0)
+    ap.add_argument("--no-export", action="store_true")
     args = ap.parse_args()
 
+    profile = args.profile or args.mode
     mix_wav, stems_dir = find_song_files(args.song_dir)
     if not mix_wav or not stems_dir:
-        sys.exit("Could not find song.wav and Stems/ subfolder inside --song-dir.")
+        sys.exit("Could not find song.wav and Stems/ subfolder.")
+
+    all_stems = sorted(f for f in os.listdir(stems_dir) if f.lower().endswith(".wav"))
+    if args.mode == "harmony":
+        chosen = [f for f in all_stems if any(k in f.lower() for k in HARMONY_KEYWORDS)]
+    else:
+        chosen = all_stems
 
     mix, sr = sf.read(mix_wav, dtype="float32", always_2d=True)
-    stem_names = sorted(f for f in os.listdir(stems_dir) if f.lower().endswith(".wav"))
-    stems = [sf.read(os.path.join(stems_dir, f), dtype="float32", always_2d=True)[0] for f in stem_names]
-    min_len = min(len(mix), min(len(s) for s in stems))
+    min_len = len(mix)
+    for f in chosen:
+        info = sf.info(os.path.join(stems_dir, f))
+        min_len = min(min_len, info.frames)
 
     raw_sum = np.zeros((min_len, 2), dtype=np.float32)
-    for s in stems:
+    for f in chosen:
+        s, _ = sf.read(os.path.join(stems_dir, f), dtype="float32", always_2d=True)
         raw_sum += s[:min_len]
-    mix_c = mix[:min_len]
+        del s
+    # Run DSP on representative 90s chorus/main slice to keep memory usage tiny
+    win_start = min(int(60 * sr), max(0, min_len - int(90 * sr)))
+    win_end = min(min_len, win_start + int(90 * sr))
+    raw_seg = raw_sum[win_start:win_end].copy()
+    del raw_sum
+    polished, makeup_db = process_polish(raw_seg, sr, PROFILES[profile])
 
-    polished = process_polish(raw_sum, sr, PROFILES[args.profile])
-
-    m_rms, m_pk, m_b = measure_bands(mix_c, sr)
-    r_rms, r_pk, r_b = measure_bands(raw_sum, sr)
+    r_rms, r_pk, r_b = measure_bands(raw_seg, sr)
     p_rms, p_pk, p_b = measure_bands(polished, sr)
+    m_rms, m_pk, m_b = measure_bands(mix[win_start:win_end], sr)
 
-    print(f"=== SunoStemPolish Mirror Verification ({os.path.basename(args.song_dir)}) ===")
-    print(f"  Stems summed: {len(stem_names)} | Profile: {args.profile}")
-    print(f"  Reference Mix : RMS={m_rms:6.2f} dB | Peak={m_pk:+6.2f} dBFS")
-    print(f"  Raw Stem Sum  : RMS={r_rms:6.2f} dB | Peak={r_pk:+6.2f} dBFS")
-    print(f"  Polished Sum  : RMS={p_rms:6.2f} dB | Peak={p_pk:+6.2f} dBFS")
-    print("\n  Band Delta vs Reference song.wav (closer to 0.0 dB = closer to original):")
-    print(f"  {'Band':12s} | {'RawLvl':>7s} -> {'PolLvl':>7s} | {'RawS/M':>7s} -> {'PolS/M':>7s}")
+    print(f"=== SunoStemPolish v1.1 ({os.path.basename(args.song_dir)} | mode={args.mode} | profile={profile}) ===")
+    print(f"  Stems ({len(chosen)}): {chosen}")
+    print(f"  Auto Makeup   : {makeup_db:+.2f} dB")
+    print(f"  Raw Sum       : RMS={r_rms:6.2f} dB | Peak={r_pk:+6.2f} dBFS")
+    print(f"  Polished v1.1 : RMS={p_rms:6.2f} dB (delta={p_rms - r_rms:+.2f} dB) | Peak={p_pk:+6.2f} dBFS")
+    if args.mode == "full_bus":
+        print(f"  Reference Mix : RMS={m_rms:6.2f} dB | Peak={m_pk:+6.2f} dBFS")
+    hdr = f"\n  {'Band':12s} | {'Pol-Raw Lvl':>11s} | {'Pol-Raw S/M':>11s}"
+    if args.mode == "full_bus":
+        hdr += f" | {'Raw->Pol vsMix S/M':>18s}"
+    print(hdr)
     for bn, _, _ in BANDS:
-        rl = r_b[bn][0] - m_b[bn][0]
-        pl = p_b[bn][0] - m_b[bn][0]
-        rw = r_b[bn][1] - m_b[bn][1]
-        pw = p_b[bn][1] - m_b[bn][1]
-        print(f"  {bn:12s} | {rl:+6.2f}dB -> {pl:+6.2f}dB | {rw:+6.2f}dB -> {pw:+6.2f}dB")
+        dl = p_b[bn][0] - r_b[bn][0]
+        dw = p_b[bn][1] - r_b[bn][1]
+        extra = ""
+        if args.mode == "full_bus":
+            extra = f" | {r_b[bn][1] - m_b[bn][1]:+5.2f} -> {p_b[bn][1] - m_b[bn][1]:+5.2f} dB"
+        print(f"  {bn:12s} | {dl:+10.2f}dB | {dw:+10.2f}dB{extra}")
 
-    os.makedirs(args.out_dir, exist_ok=True)
-    slug = os.path.basename(args.song_dir).replace(" ", "")
-    a = int(args.clip_start * sr)
-    b = min(min_len, int((args.clip_start + args.clip_len) * sr))
-    if b > a:
-        raw_path = os.path.join(args.out_dir, f"{slug}_Chorus_RawSum.wav")
-        pol_path = os.path.join(args.out_dir, f"{slug}_Chorus_Polished.wav")
-        sf.write(raw_path, np.clip(raw_sum[a:b], -1.0, 1.0), sr, subtype="PCM_16")
-        sf.write(pol_path, np.clip(polished[a:b], -1.0, 1.0), sr, subtype="PCM_16")
-        print(f"\n  Exported 16-bit A/B preview clips:")
-        print(f"    RAW     : {raw_path}")
-        print(f"    POLISHED: {pol_path}")
+    if not args.no_export:
+        os.makedirs(args.out_dir, exist_ok=True)
+        rel_a = max(0, int((args.clip_start - win_start / sr) * sr))
+        rel_b = min(len(raw_seg), rel_a + int(args.clip_len * sr))
+        if rel_b > rel_a:
+            raw_p = os.path.join(args.out_dir, f"v11_{args.mode}_Raw.wav")
+            pol_p = os.path.join(args.out_dir, f"v11_{args.mode}_Polished.wav")
+            sf.write(raw_p, np.clip(raw_seg[rel_a:rel_b], -1.0, 1.0), sr, subtype="PCM_16")
+            sf.write(pol_p, np.clip(polished[rel_a:rel_b], -1.0, 1.0), sr, subtype="PCM_16")
+            print(f"  Exported: {raw_p}, {pol_p}")
 
 
 if __name__ == "__main__":
