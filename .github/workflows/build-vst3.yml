@@ -21,7 +21,7 @@ jobs:
           if (Test-Path $vswhere) {
             & $vswhere -all -products * -property displayName
           }
-          cmake -B build -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake -B build -A x64
 
       - name: Build VST3 and Standalone targets (Release)
         run: >
