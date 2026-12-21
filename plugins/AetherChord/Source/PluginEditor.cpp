@@ -230,7 +230,7 @@ void AetherChordAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawText("AETHER CHORD", 22, 10, 220, 26, juce::Justification::centredLeft);
     g.setColour(kTextMuted);
     g.setFont(juce::Font(juce::FontOptions(11.0f)));
-    g.drawText("Atmospheric Hybrid Chord Engine", 23, 35, 240, 18, juce::Justification::centredLeft);
+    g.drawText("v1.1  |  Atmospheric Hybrid Chord Engine", 23, 35, 250, 18, juce::Justification::centredLeft);
 
     // 3 Layer cards
     auto drawCard = [&](juce::Rectangle<float> r)

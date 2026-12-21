@@ -43,7 +43,7 @@ struct SynthParams
 class AetherSynthEngine
 {
 public:
-    static constexpr int kMaxVoices = 24;
+    static constexpr int kMaxVoices = 32;
 
     void prepare(double sr)
     {
@@ -51,12 +51,14 @@ public:
         for (size_t i = 0; i < kMaxVoices; ++i)
         {
             voices[i] = Voice {};
-            // Deterministic subtle analog pitch drift per voice
             voices[i].driftSeed = static_cast<float>(i) * 1.6180339f;
             voices[i].panSeed = -0.65f + 1.30f * (static_cast<float>(i % 7) / 6.0f);
             voices[i].keysLpf.setSampleRate(sampleRate);
             voices[i].padLpf.setSampleRate(sampleRate);
             voices[i].strLpf.setSampleRate(sampleRate);
+            voices[i].keysLpf.setLowPass(lastKeysCutHz, 0.72f);
+            voices[i].padLpf.setLowPass(lastPadCutHz, 0.80f);
+            voices[i].strLpf.setLowPass(lastStrCutHz, 0.68f);
         }
 
         keysBusHpf.setSampleRate(sampleRate);
@@ -78,6 +80,18 @@ public:
         reverb.prepare(sampleRate);
 
         smoothedSwell = 0.35f;
+        smKeysLvl = 0.80f;
+        smPadLvl = 0.50f;
+        smStrLvl = 0.50f;
+        smMasterLin = 1.0f;
+        smWarmth = 0.35f;
+        smDelayMix = 0.15f;
+        smReverbMix = 0.35f;
+
+        lastKeysCutHz = 1200.0f;
+        lastPadCutHz = 1000.0f;
+        lastStrCutHz = 2200.0f;
+
         cc1ModWheel = 0.0f;
         sustainHeld = false;
         ageCounter = 0;
@@ -150,17 +164,19 @@ public:
             return;
 
         const float sr = static_cast<float>(sampleRate);
-        const float masterLin = std::pow(10.0f, std::clamp(p.masterGainDb, -24.0f, 12.0f) / 20.0f);
+        const float targetMasterLin = std::pow(10.0f, std::clamp(p.masterGainDb, -24.0f, 12.0f) / 20.0f);
+        const float paramSmooth = 1.0f - std::exp(-1.0f / (0.010f * sr)); // ~10 ms zipper-free smoothing
 
-        // Pre-compute envelope coefficients once per block
-        const float keysAtkCoef = msToCoef(std::max(1.5f, p.keysAttackMs), sr);
-        const float keysRelCoef = msToCoef(std::max(30.0f, p.keysReleaseMs), sr);
-        const float padAtkCoef  = msToCoef(std::max(40.0f, p.padAttackMs), sr);
+        // Pre-compute envelope coefficients once per block with safe click-free minimums
+        const float keysAtkCoef = msToCoef(std::max(3.0f, p.keysAttackMs), sr);
+        const float keysRelCoef = msToCoef(std::max(40.0f, p.keysReleaseMs), sr);
+        const float padAtkCoef  = msToCoef(std::max(8.0f, p.padAttackMs), sr);
         const float padRelCoef  = msToCoef(1100.0f, sr);
         const float strAtkMs    = (p.stringsMode == 0) ? 280.0f : p.stringsAttackMs;
         const float strRelMs    = (p.stringsMode == 0) ? 650.0f : 1900.0f;
-        const float strAtkCoef  = msToCoef(std::max(30.0f, strAtkMs), sr);
+        const float strAtkCoef  = msToCoef(std::max(8.0f, strAtkMs), sr);
         const float strRelCoef  = msToCoef(std::max(120.0f, strRelMs), sr);
+        const float fastRelCoef = msToCoef(25.0f, sr); // 25 ms smooth damper crossfade on retrigger
 
         const SampleBank* keysBank = (keysSampler != nullptr) ? keysSampler->getActiveBank() : nullptr;
         const SampleBank* strBank  = (stringsSampler != nullptr) ? stringsSampler->getActiveBank() : nullptr;
@@ -188,25 +204,35 @@ public:
             guitarDipDb = -2.2f;
         }
 
-        // Update block-rate filter targets from smoothed swell
-        const float blockSwell = smoothedSwell;
-        const float keysCutHz = 680.0f + blockSwell * 1650.0f;
-        const float padCutHz  = 520.0f + blockSwell * 1880.0f;
-        const float strCutHz  = (p.stringsMode == 0 ? 1100.0f : 1950.0f) + blockSwell * 1750.0f;
+        // Smooth block-rate filter targets from smoothed swell (avoids sudden jumps)
+        const float targetKeysCutHz = 680.0f + smoothedSwell * 1650.0f;
+        const float targetPadCutHz  = 520.0f + smoothedSwell * 1880.0f;
+        const float targetStrCutHz  = (p.stringsMode == 0 ? 1100.0f : 1950.0f) + smoothedSwell * 1750.0f;
+        lastKeysCutHz += (targetKeysCutHz - lastKeysCutHz) * 0.25f;
+        lastPadCutHz  += (targetPadCutHz  - lastPadCutHz)  * 0.25f;
+        lastStrCutHz  += (targetStrCutHz  - lastStrCutHz)  * 0.25f;
 
         for (auto& v : voices)
         {
             if (!v.active)
                 continue;
             const float velBright = 0.55f + 0.75f * v.velocity;
-            v.keysLpf.setLowPass(keysCutHz * velBright, 0.72f);
-            v.padLpf.setLowPass(padCutHz, 0.80f);
-            v.strLpf.setLowPass(strCutHz, 0.68f);
+            v.keysLpf.setLowPass(lastKeysCutHz * velBright, 0.72f);
+            v.padLpf.setLowPass(lastPadCutHz, 0.80f);
+            v.strLpf.setLowPass(lastStrCutHz, 0.68f);
         }
 
         for (int n = 0; n < numSamples; ++n)
         {
-            smoothedSwell += (swellTarget - smoothedSwell) * 0.0008f;
+            smoothedSwell += (swellTarget     - smoothedSwell) * 0.0008f;
+            smKeysLvl     += (p.keysLevel     - smKeysLvl)     * paramSmooth;
+            smPadLvl      += (p.padLevel      - smPadLvl)      * paramSmooth;
+            smStrLvl      += (p.stringsLevel  - smStrLvl)      * paramSmooth;
+            smMasterLin   += (targetMasterLin - smMasterLin)   * paramSmooth;
+            smWarmth      += (p.warmth        - smWarmth)      * paramSmooth;
+            smDelayMix    += (p.delayMix      - smDelayMix)    * paramSmooth;
+            smReverbMix   += (p.reverbMix     - smReverbMix)   * paramSmooth;
+
             const float sw = smoothedSwell;
 
             // Dynamic swell curves derived from Verse -> Chorus analysis
@@ -232,6 +258,13 @@ public:
                     v.padEnv  += (1.0f - v.padEnv)  * padAtkCoef;
                     v.strEnv  += (1.0f - v.strEnv)  * strAtkCoef;
                 }
+                else if (v.fastRelease)
+                {
+                    // Smooth 25 ms damper crossfade when retriggered or voice-stolen
+                    v.keysEnv *= (1.0f - fastRelCoef);
+                    v.padEnv  *= (1.0f - fastRelCoef);
+                    v.strEnv  *= (1.0f - fastRelCoef);
+                }
                 else
                 {
                     v.keysEnv *= (1.0f - keysRelCoef);
@@ -243,6 +276,7 @@ public:
                 if (!v.gate && v.keysEnv < 0.00004f && v.padEnv < 0.00004f && v.strEnv < 0.00004f)
                 {
                     v.active = false;
+                    v.fastRelease = false;
                     continue;
                 }
 
@@ -251,10 +285,10 @@ public:
                 if (v.driftPhase >= 1.0f) v.driftPhase -= 1.0f;
                 const float drift = 1.0f + 0.0011f * std::sin(dsp::kTwoPi * (v.driftPhase + v.driftSeed));
                 const float freq = v.freq * drift;
-                const float inc = freq / sr;
+                const float inc = std::min(freq / sr, 0.45f);
 
-                // --- Layer 1: KEYS ---
-                if (p.keysLevel > 0.001f && v.keysEnv > 0.00005f)
+                // --- Layer 1: KEYS (independent continuous phase per partial = 0 wrap click!) ---
+                if (smKeysLvl > 0.001f && v.keysEnv > 0.00005f)
                 {
                     float vl = 0.0f, vr = 0.0f;
                     if (p.keysMode == 4 && keysBank != nullptr)
@@ -267,40 +301,52 @@ public:
                     }
                     else
                     {
-                        v.phaseK += inc;
-                        if (v.phaseK >= 1.0f) v.phaseK -= 1.0f;
-                        const float ph = v.phaseK * dsp::kTwoPi;
-
                         if (p.keysMode == 0) // Dark Felt Piano
                         {
+                            advancePhase(v.phaseK[0], inc * 1.0f);
+                            advancePhase(v.phaseK[1], inc * 2.0015f);
+                            advancePhase(v.phaseK[2], inc * 3.0040f);
+                            advancePhase(v.phaseK[3], inc * 4.0080f);
                             const float hammer = std::exp(-v.ageSec * 22.0f) * (0.28f * v.velocity);
-                            const float body = std::sin(ph) * 0.72f
-                                             + std::sin(ph * 2.0015f) * (0.22f * v.keysDecay)
-                                             + std::sin(ph * 3.0040f) * (0.08f * v.keysDecay * v.keysDecay)
-                                             + std::sin(ph * 4.0080f) * hammer * 0.16f;
+                            const float body = std::sin(v.phaseK[0] * dsp::kTwoPi) * 0.72f
+                                             + std::sin(v.phaseK[1] * dsp::kTwoPi) * (0.22f * v.keysDecay)
+                                             + std::sin(v.phaseK[2] * dsp::kTwoPi) * (0.08f * v.keysDecay * v.keysDecay)
+                                             + std::sin(v.phaseK[3] * dsp::kTwoPi) * hammer * 0.16f;
                             vl = vr = body * (0.35f + 0.65f * v.keysDecay);
                         }
                         else if (p.keysMode == 1) // Warm Upright
                         {
-                            const float body = std::sin(ph) * 0.62f
-                                             + std::sin(ph * 2.001f) * 0.30f * v.keysDecay
-                                             + std::sin(ph * 3.003f) * 0.16f * v.keysDecay
-                                             + std::sin(ph * 4.005f) * 0.08f * v.keysDecay * v.keysDecay;
+                            advancePhase(v.phaseK[0], inc * 1.0f);
+                            advancePhase(v.phaseK[1], inc * 2.0010f);
+                            advancePhase(v.phaseK[2], inc * 3.0030f);
+                            advancePhase(v.phaseK[3], inc * 4.0050f);
+                            const float body = std::sin(v.phaseK[0] * dsp::kTwoPi) * 0.62f
+                                             + std::sin(v.phaseK[1] * dsp::kTwoPi) * (0.30f * v.keysDecay)
+                                             + std::sin(v.phaseK[2] * dsp::kTwoPi) * (0.16f * v.keysDecay)
+                                             + std::sin(v.phaseK[3] * dsp::kTwoPi) * (0.08f * v.keysDecay * v.keysDecay);
                             vl = vr = body * (0.38f + 0.62f * v.keysDecay);
                         }
                         else if (p.keysMode == 2) // Soft Rhodes
                         {
-                            const float tine = std::sin(ph + std::sin(ph * 1.0f) * (0.45f * v.velocity * v.keysDecay));
-                            const float bell = std::sin(ph * 7.0f) * std::exp(-v.ageSec * 11.0f) * 0.09f * v.velocity;
+                            advancePhase(v.phaseK[0], inc * 1.0f);
+                            advancePhase(v.phaseK[4], inc * 7.0f);
+                            const float ph0 = v.phaseK[0] * dsp::kTwoPi;
+                            const float tine = std::sin(ph0 + std::sin(ph0) * (0.45f * v.velocity * v.keysDecay));
+                            const float bell = std::sin(v.phaseK[4] * dsp::kTwoPi) * std::exp(-v.ageSec * 11.0f) * 0.09f * v.velocity;
                             vl = vr = (tine * 0.68f + bell) * (0.45f + 0.55f * v.keysDecay);
                         }
                         else // Atmospheric Organ / Harmonium
                         {
-                            const float drawbars = std::sin(ph * 0.5f) * 0.28f
-                                                 + std::sin(ph) * 0.50f
-                                                 + std::sin(ph * 1.498f) * 0.14f
-                                                 + std::sin(ph * 2.0f) * 0.22f
-                                                 + std::sin(ph * 3.0f) * 0.07f;
+                            advancePhase(v.phaseK[0], inc * 1.0f);
+                            advancePhase(v.phaseK[1], inc * 0.5f);
+                            advancePhase(v.phaseK[2], inc * 1.498f);
+                            advancePhase(v.phaseK[3], inc * 2.0f);
+                            advancePhase(v.phaseK[4], inc * 3.0f);
+                            const float drawbars = std::sin(v.phaseK[1] * dsp::kTwoPi) * 0.28f
+                                                 + std::sin(v.phaseK[0] * dsp::kTwoPi) * 0.50f
+                                                 + std::sin(v.phaseK[2] * dsp::kTwoPi) * 0.14f
+                                                 + std::sin(v.phaseK[3] * dsp::kTwoPi) * 0.22f
+                                                 + std::sin(v.phaseK[4] * dsp::kTwoPi) * 0.07f;
                             vl = vr = drawbars * 0.85f;
                         }
                     }
@@ -314,14 +360,13 @@ public:
                 }
 
                 // --- Layer 2: AMBIENT PAD ---
-                if (p.padLevel > 0.001f && v.padEnv > 0.00005f)
+                if (smPadLvl > 0.001f && v.padEnv > 0.00005f)
                 {
                     const float d1 = 1.0f - 0.0045f;
                     const float d2 = 1.0f + 0.0048f;
-                    v.phaseP1 += inc * d1; if (v.phaseP1 >= 1.0f) v.phaseP1 -= 1.0f;
-                    v.phaseP2 += inc * d2; if (v.phaseP2 >= 1.0f) v.phaseP2 -= 1.0f;
-                    v.phaseP3 += inc * (p.padMode == 1 ? 2.0f : 0.5f);
-                    if (v.phaseP3 >= 1.0f) v.phaseP3 -= 1.0f;
+                    advancePhase(v.phaseP1, inc * d1);
+                    advancePhase(v.phaseP2, inc * d2);
+                    advancePhase(v.phaseP3, inc * (p.padMode == 1 ? 2.0f : 0.5f));
 
                     const float s1 = polyBlepSaw(v.phaseP1, inc * d1);
                     const float s2 = polyBlepSaw(v.phaseP2, inc * d2);
@@ -339,7 +384,7 @@ public:
                 }
 
                 // --- Layer 3: HALO STRINGS ---
-                if (p.stringsLevel > 0.001f && v.strEnv > 0.00005f)
+                if (smStrLvl > 0.001f && v.strEnv > 0.00005f)
                 {
                     float sl = 0.0f, srOut = 0.0f;
                     if (p.stringsMode == 2 && strBank != nullptr)
@@ -354,9 +399,9 @@ public:
                     {
                         const float octMult = p.octHalo ? 2.0f : 1.0f;
                         const float vib = 1.0f + 0.0032f * std::sin(dsp::kTwoPi * (v.driftPhase * 14.0f + v.driftSeed));
-                        const float incS = inc * octMult * vib;
-                        v.phaseS1 += incS * 0.996f; if (v.phaseS1 >= 1.0f) v.phaseS1 -= 1.0f;
-                        v.phaseS2 += incS * 1.004f; if (v.phaseS2 >= 1.0f) v.phaseS2 -= 1.0f;
+                        const float incS = std::min(inc * octMult * vib, 0.42f);
+                        advancePhase(v.phaseS1, incS * 0.996f);
+                        advancePhase(v.phaseS2, incS * 1.004f);
 
                         // Warm bowed ensemble texture using soft odd-even saw pair
                         const float b1 = polyBlepSaw(v.phaseS1, incS * 0.996f) * 0.55f
@@ -390,12 +435,12 @@ public:
             padBusHpf.processStereo(pL, pR);
             strBusHpf.processStereo(sL, sR);
 
-            float mixL = kL * p.keysLevel
-                       + pL * (p.padLevel * padSwellGain)
-                       + sL * (p.stringsLevel * strSwellGain);
-            float mixR = kR * p.keysLevel
-                       + pR * (p.padLevel * padSwellGain)
-                       + sR * (p.stringsLevel * strSwellGain);
+            float mixL = kL * smKeysLvl
+                       + pL * (smPadLvl * padSwellGain)
+                       + sL * (smStrLvl * strSwellGain);
+            float mixR = kR * smKeysLvl
+                       + pR * (smPadLvl * padSwellGain)
+                       + sR * (smStrLvl * strSwellGain);
 
             // Gentle swell dynamic arc (+3.2 dB from Verse -> Chorus)
             mixL *= dynLin;
@@ -404,23 +449,23 @@ public:
             // Air smoothing (>5 kHz) for lead vocal clarity
             masterAirSmooth.processStereo(mixL, mixR);
 
-            // Mid/Side Vocal Pocket + Swell stereo widening (+4.5 dB max)
+            // Phase-locked LR4 Mid/Side Vocal Pocket + Swell stereo widening (+4.5 dB max)
             const float dynamicWidthDb = baseWidthDb + (sw - 0.35f) * 3.8f;
             midSide.processSample(mixL, mixR, dynamicWidthDb, monoMakerHz, midScoopDb, guitarDipDb);
 
             // Tape Warmth saturation
-            saturator.processStereo(mixL, mixR, p.warmth);
+            saturator.processStereo(mixL, mixR, smWarmth);
 
             // BPM-synced Ping-Pong Delay
-            delay.processSample(mixL, mixR, p.delayMix, p.delayFeedback, p.delaySync, p.bpm);
+            delay.processSample(mixL, mixR, smDelayMix, p.delayFeedback, p.delaySync, p.bpm);
 
             // FDN Modulated Shimmer Reverb
             const float dynamicShimmer = std::clamp(p.shimmer * (0.45f + 0.85f * sw), 0.0f, 1.0f);
-            reverb.processSample(mixL, mixR, p.reverbMix, p.reverbDecay, dynamicShimmer);
+            reverb.processSample(mixL, mixR, smReverbMix, p.reverbDecay, dynamicShimmer);
 
             // Master gain + Soft-Clip Peak Guard (-1.0 dBFS)
-            outL[n] = dsp::SoftClipGuard::process(mixL * masterLin, 0.89125094f);
-            outR[n] = dsp::SoftClipGuard::process(mixR * masterLin, 0.89125094f);
+            outL[n] = dsp::SoftClipGuard::process(mixL * smMasterLin, 0.89125094f);
+            outR[n] = dsp::SoftClipGuard::process(mixR * smMasterLin, 0.89125094f);
         }
     }
 
@@ -430,13 +475,14 @@ private:
         bool active = false;
         bool gate = false;
         bool sustained = false;
+        bool fastRelease = false;
         int midiNote = 60;
         float freq = 261.63f;
         float velocity = 0.8f;
         uint64_t ageOrder = 0;
         float ageSec = 0.0f;
 
-        float phaseK = 0.0f;
+        std::array<float, 5> phaseK {};
         float phaseP1 = 0.0f;
         float phaseP2 = 0.0f;
         float phaseP3 = 0.0f;
@@ -464,6 +510,13 @@ private:
         dsp::BiquadFilter padLpf;
         dsp::BiquadFilter strLpf;
     };
+
+    static inline void advancePhase(float& phase, float inc) noexcept
+    {
+        phase += std::clamp(inc, 0.0f, 0.49f);
+        if (phase >= 1.0f)
+            phase -= 1.0f;
+    }
 
     static inline float msToCoef(float ms, float sr) noexcept
     {
@@ -493,24 +546,42 @@ private:
 
     void noteOn(int midiNote, float velocity) noexcept
     {
-        // Reuse existing voice for same note or pick free/oldest voice
-        Voice* target = nullptr;
+        // 1. Gently damp any already-active voice on the same MIDI note (25 ms crossfade, ZERO click!)
         for (auto& v : voices)
         {
             if (v.active && v.midiNote == midiNote)
+            {
+                v.gate = false;
+                v.sustained = false;
+                v.fastRelease = true;
+            }
+        }
+
+        // 2. Always prefer a genuinely free (silent) voice
+        Voice* target = nullptr;
+        for (auto& v : voices)
+        {
+            if (!v.active)
             {
                 target = &v;
                 break;
             }
         }
+
+        // 3. If all 32 voices are busy, steal the quietest releasing voice (or oldest active voice)
         if (target == nullptr)
         {
+            float bestEnergy = 1.0e9f;
             for (auto& v : voices)
             {
-                if (!v.active)
+                if (!v.gate)
                 {
-                    target = &v;
-                    break;
+                    const float e = v.keysEnv + v.padEnv + v.strEnv;
+                    if (e < bestEnergy)
+                    {
+                        bestEnergy = e;
+                        target = &v;
+                    }
                 }
             }
         }
@@ -527,18 +598,33 @@ private:
         target->active = true;
         target->gate = true;
         target->sustained = false;
+        target->fastRelease = false;
         target->midiNote = midiNote;
         target->freq = 440.0f * std::pow(2.0f, (static_cast<float>(midiNote) - 69.0f) / 12.0f);
         target->velocity = std::clamp(velocity, 0.05f, 1.0f);
         target->ageOrder = ++ageCounter;
         target->ageSec = 0.0f;
+
+        // Clean zero-crossing start on all independent phases
+        target->phaseK.fill(0.0f);
+        target->phaseP1 = 0.0f;
+        target->phaseP2 = 0.0f;
+        target->phaseP3 = 0.0f;
+        target->phaseS1 = 0.0f;
+        target->phaseS2 = 0.0f;
+
         target->keysEnv = 0.0f;
         target->keysDecay = 1.0f;
-        // Natural piano string decay faster in higher registers
         const float decaySec = std::clamp(4.8f - (static_cast<float>(midiNote) - 36.0f) * 0.06f, 1.6f, 5.2f);
         target->keysNaturalDecay = std::exp(-1.0f / (decaySec * static_cast<float>(sampleRate)));
         target->padEnv = 0.0f;
         target->strEnv = 0.0f;
+
+        // Immediately initialize LPFs on the new voice so sample #0 is warmly filtered
+        const float velBright = 0.55f + 0.75f * target->velocity;
+        target->keysLpf.setLowPass(lastKeysCutHz * velBright, 0.72f);
+        target->padLpf.setLowPass(lastPadCutHz, 0.80f);
+        target->strLpf.setLowPass(lastStrCutHz, 0.68f);
         target->keysLpf.reset();
         target->padLpf.reset();
         target->strLpf.reset();
@@ -615,6 +701,16 @@ private:
     uint64_t ageCounter = 0;
     bool sustainHeld = false;
     float smoothedSwell = 0.35f;
+    float smKeysLvl = 0.80f;
+    float smPadLvl = 0.50f;
+    float smStrLvl = 0.50f;
+    float smMasterLin = 1.0f;
+    float smWarmth = 0.35f;
+    float smDelayMix = 0.15f;
+    float smReverbMix = 0.35f;
+    float lastKeysCutHz = 1200.0f;
+    float lastPadCutHz = 1000.0f;
+    float lastStrCutHz = 2200.0f;
     float cc1ModWheel = 0.0f;
 
     const HybridSamplerBankManager* keysSampler = nullptr;
