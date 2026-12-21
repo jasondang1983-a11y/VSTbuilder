@@ -13,8 +13,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configure CMake (Visual Studio 2022 x64)
-        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+      - name: Configure CMake (auto-detect Visual Studio x64)
+        shell: pwsh
+        run: |
+          cmake --version
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            & $vswhere -all -products * -property displayName
+          }
+          cmake -B build -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 
       - name: Build VST3 and Standalone targets (Release)
         run: >
