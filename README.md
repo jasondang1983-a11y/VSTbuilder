@@ -20,6 +20,11 @@ Bộ đôi plugin **VST3 (Windows x64, C++17 / JUCE 8)** được thiết kế t
      3. **Stereo Width Restore (Mid/Side dB) & Mono-Maker** trả lại độ rộng điện ảnh của bản `song.wav`.
      4. **Vocal Pocket** (`Static Mid` hoặc **`Vocal Sidechain`** từ track giọng hát thu thật của bạn).
 
+3. **`AetherGuitar.vst3` (Audio FX — Tone, Double-Tracker & Space theo Genre)**
+   - 3 lõi genre độc lập: **Acoustic Pop-Rock** (nâng cấp `Ample Guitar` / thu thật), **Alt-Rock Electric** (Tube Crunch + Cab 2x12 ấm), **Atmospheric Electric** (Clean Tube + Ping-Pong Delay + Shimmer).
+   - **Body Thick**, **De-Harsh**, **Sparkle/Presence**, **Opto Glue**, **True Stereo Double-Tracker (LR4 đồng pha)**, **`SWELL`**, **Auto Gain-Match**, **Soft-Clip -1 dB** — 8 Preset chia theo genre (Rhythm / Lead / Stem Restore).
+   - Không tích hợp Vocal Pocket để tránh khoét trùng với `SunoStemPolish` trên **Harmony Bus**.
+
 ---
 
 ## 1. Nghe thử ngay tại máy (0 MB cài đặt thêm)

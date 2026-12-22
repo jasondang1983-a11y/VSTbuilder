@@ -23,3 +23,4 @@ FetchContent_MakeAvailable(JUCE)
 
 add_subdirectory(plugins/AetherChord)
 add_subdirectory(plugins/SunoStemPolish)
+add_subdirectory(plugins/AetherGuitar)

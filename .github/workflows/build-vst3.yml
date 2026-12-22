@@ -28,6 +28,7 @@ jobs:
           cmake --build build --config Release --parallel
           --target AetherChord_VST3 AetherChord_Standalone
           SunoStemPolish_VST3 SunoStemPolish_Standalone
+          AetherGuitar_VST3 AetherGuitar_Standalone
 
       - name: Stage release artifacts
         shell: pwsh
@@ -36,7 +37,8 @@ jobs:
 
           $vst3Paths = @(
             "build/plugins/AetherChord/AetherChord_artefacts/Release/VST3/AetherChord.vst3",
-            "build/plugins/SunoStemPolish/SunoStemPolish_artefacts/Release/VST3/SunoStemPolish.vst3"
+            "build/plugins/SunoStemPolish/SunoStemPolish_artefacts/Release/VST3/SunoStemPolish.vst3",
+            "build/plugins/AetherGuitar/AetherGuitar_artefacts/Release/VST3/AetherGuitar.vst3"
           )
           foreach ($p in $vst3Paths) {
             if (-not (Test-Path $p)) { throw "Missing VST3 artefact: $p" }
@@ -45,7 +47,8 @@ jobs:
 
           $exePaths = @(
             "build/plugins/AetherChord/AetherChord_artefacts/Release/Standalone/AetherChord.exe",
-            "build/plugins/SunoStemPolish/SunoStemPolish_artefacts/Release/Standalone/SunoStemPolish.exe"
+            "build/plugins/SunoStemPolish/SunoStemPolish_artefacts/Release/Standalone/SunoStemPolish.exe",
+            "build/plugins/AetherGuitar/AetherGuitar_artefacts/Release/Standalone/AetherGuitar.exe"
           )
           foreach ($p in $exePaths) {
             if (Test-Path $p) {
@@ -57,15 +60,16 @@ jobs:
           AetherAudioSuite - Windows x64 VST3 Install Instructions
           ========================================================
           1. Close FL Studio / Studio One / your DAW.
-          2. Copy both folders inside dist\VST3\ into:
+          2. Copy all three folders inside dist\VST3\ into:
                C:\Program Files\Common Files\VST3\
-             (AetherChord.vst3 and SunoStemPolish.vst3)
+             (AetherChord.vst3, SunoStemPolish.vst3, AetherGuitar.vst3)
           3. Re-open your DAW and run a plugin rescan.
           4. Optional: Standalone EXEs in dist\Standalone\ can run without a DAW.
 
           Plugins included:
-          - AetherChord.vst3    (Instrument / Synth: Keys + Pad + Halo Strings Hybrid)
+          - AetherChord.vst3    (Instrument: Keys + Pad + Halo Strings Hybrid)
           - SunoStemPolish.vst3 (Audio FX: Null-Test Stem Restoration & Vocal Pocket)
+          - AetherGuitar.vst3   (Audio FX: Acoustic / Alt-Rock / Atmospheric Guitar Tone)
           "@ | Set-Content -Path dist/INSTALL.txt -Encoding UTF8
 
       - name: Upload Windows VST3 Artifact
