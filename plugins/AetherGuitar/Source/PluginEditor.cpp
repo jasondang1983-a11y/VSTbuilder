@@ -164,7 +164,7 @@ void AetherGuitarAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawText("AETHER GUITAR", 18, 10, 200, 24, juce::Justification::centredLeft);
     g.setColour(kTextMuted);
     g.setFont(juce::Font(juce::FontOptions(10.0f)));
-    g.drawText("v1.0  |  Acoustic / Alt-Rock / Atmospheric", 18, 35, 240, 16, juce::Justification::centredLeft);
+    g.drawText("v1.1  |  Acoustic / Alt-Rock / Atmospheric", 18, 35, 240, 16, juce::Justification::centredLeft);
 
     auto drawCard = [&](juce::Rectangle<float> r, const juce::String& title)
     {

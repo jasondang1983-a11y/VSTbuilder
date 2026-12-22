@@ -27,12 +27,12 @@ struct PresetDef
 constexpr PresetDef kPresets[] = {
     { "01. Acoustic Pop-Rock - Intimate",        0,  80.0f, 0.55f, 0.35f, 0.35f, 0.32f, 0.25f, 0.25f, 0.15f, 0.52f, 0.00f, 0, 0.18f, 0.00f },
     { "02. Acoustic Pop-Rock - Double Chorus",   0,  95.0f, 0.65f, 0.45f, 0.48f, 0.48f, 0.32f, 0.65f, 0.78f, 0.72f, 0.05f, 1, 0.24f, 0.00f },
-    { "03. Alt-Rock Electric - Wide Rhythm",     1,  95.0f, 0.60f, 0.45f, 0.40f, 0.42f, 0.52f, 0.60f, 0.72f, 0.74f, 0.08f, 1, 0.18f, 0.00f },
-    { "04. Alt-Rock Electric - Singing Lead",    1, 110.0f, 0.45f, 0.35f, 0.62f, 0.65f, 0.64f, 0.55f, 0.00f, 0.50f, 0.22f, 1, 0.24f, 0.05f },
-    { "05. Atmospheric Electric - Shimmer Rhy",  2, 100.0f, 0.45f, 0.35f, 0.42f, 0.38f, 0.32f, 0.55f, 0.55f, 0.78f, 0.28f, 0, 0.42f, 0.38f },
-    { "06. Atmospheric Electric - Shimmer Lead", 2, 115.0f, 0.40f, 0.30f, 0.58f, 0.55f, 0.40f, 0.60f, 0.00f, 0.56f, 0.34f, 2, 0.46f, 0.42f },
+    { "03. Alt-Rock Electric - Wide Rhythm",     1,  95.0f, 0.52f, 0.45f, 0.42f, 0.48f, 0.58f, 0.60f, 0.72f, 0.74f, 0.08f, 1, 0.18f, 0.00f },
+    { "04. Alt-Rock Electric - Singing Lead",    1, 110.0f, 0.45f, 0.35f, 0.65f, 0.70f, 0.78f, 0.55f, 0.00f, 0.50f, 0.28f, 1, 0.26f, 0.06f },
+    { "05. Atmospheric Electric - Shimmer Rhy",  2, 100.0f, 0.45f, 0.35f, 0.42f, 0.38f, 0.38f, 0.55f, 0.55f, 0.78f, 0.38f, 0, 0.48f, 0.46f },
+    { "06. Atmospheric Electric - Shimmer Lead", 2, 115.0f, 0.40f, 0.30f, 0.58f, 0.55f, 0.48f, 0.60f, 0.00f, 0.56f, 0.44f, 2, 0.52f, 0.50f },
     { "07. Stem Restore - Acoustic Guitar",      0,  80.0f, 0.60f, 0.55f, 0.28f, 0.28f, 0.25f, 0.35f, 0.00f, 0.60f, 0.00f, 0, 0.00f, 0.00f },
-    { "08. Stem Restore - Electric Guitar",      1,  85.0f, 0.62f, 0.58f, 0.25f, 0.30f, 0.30f, 0.40f, 0.00f, 0.62f, 0.00f, 0, 0.00f, 0.00f },
+    { "08. Stem Restore - Electric Guitar",      1,  85.0f, 0.58f, 0.55f, 0.25f, 0.30f, 0.32f, 0.40f, 0.00f, 0.62f, 0.00f, 0, 0.00f, 0.00f },
 };
 
 constexpr int kNumPresets = static_cast<int>(sizeof(kPresets) / sizeof(kPresets[0]));
